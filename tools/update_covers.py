@@ -50,7 +50,7 @@ def state(url):
 
 
 def refresh(c):
-    """Newest issues first. The last one listed is known to have a cover, the ones before it are worth a try."""
+    """Newest issues first. Up to two older ones stay on the list, for days when a publisher's picture server is busy."""
     if "fixed" in c:
         return
     with crossref:
@@ -62,9 +62,10 @@ def refresh(c):
         if s != "no":
             found.append(list(i))
         if s == "yes":
+            found += [j for j in old if tuple(j) < i][:2]
             break
     else:
-        found = found[:2] + old[-1:]
+        found = found[:2] + [j for j in old if j not in found[:2]][:3]
     c["issues"] = [i for k, i in enumerate(found) if i not in found[:k]] or old
     print(c["label"], c["issues"], flush=True)
 
