@@ -34,14 +34,14 @@ Published papers were entered without telling Ronda where they appeared. The tab
 
 The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
 
-**Impact is an estimate.** Official Journal Impact Factors are licensed. `tools/update_journals.py` explains the calculation. In a check against 84 published 2025 figures, the typical error was 6% for journals with a detailed estimate and 19% for the others, with a few journals off by up to a factor of two. The most cited journals are underestimated, so everything above 20 is shown as "20+".
+**Impact is an estimate.** Official Journal Impact Factors are licensed. `tools/update_journals.py` explains the calculation. In a check against the published figures of 120 MDPI and Frontiers journals on 29 December 2026, the typical error was 12%, and 67% of the journals were within 20%. The 18 journals in education, the social sciences, psychology and related fields were much less accurate: nearly all were too high, typically by a factor of 1.8 and at most by a factor of 2.9. The other 102 journals had a typical error of 11%. Some highly cited journals are underestimated, so everything above 20 is shown as "20+".
 
 ## What is updated, and how
 
 | File | Content | Updated by | When |
 |---|---|---|---|
 | `data/calls.json` | open calls | `tools/update_calls.py` | every Monday |
-| `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday |
+| `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
@@ -71,7 +71,7 @@ BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages,
 
 ## Privacy
 
-About 25 single words from the title and abstract, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. This site has no server and stores nothing. The covers on the start page are loaded from the publishers' websites, which can see a visitor's internet address but nothing that is entered in Ronda.
+Up to 25 single words from the title, abstract and keywords, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
 
 ## Limits
 
