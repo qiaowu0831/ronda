@@ -1,0 +1,88 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="logo/ronda-logo-on-dark.svg"><img src="logo/ronda-logo.svg" alt="Ronda" width="260"></picture>
+
+# Ronda
+
+**R**elevant **O**utlets from **N**etworks, **D**ata and **A**bstracts. Ronda works like a roundabout. Your paper drives in, circles past thousands of journals, and takes the exit that fits it best.
+
+**Open it here: https://qiaowu0831.github.io/ronda**
+
+A free web page that recommends journals for a manuscript. Paste a title or abstract, add authors if you like, and get a ranked list with the reasons behind each suggestion. Visitors need no account and nothing to install, and there is no daily limit.
+
+## How journals are ranked
+
+| Signal | Where it comes from |
+|---|---|
+| Similar papers | The 100 PubMed papers of the last 10 years that best match the 25 most telling words of the title and abstract (Europe PMC). Retracted papers are skipped |
+| Journal content | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser |
+| Your group | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
+| Journals you cite | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
+| Impact | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
+| Open calls | Special issues in `data/calls.json` whose topic matches the manuscript |
+
+"Ambitious", "Realistic" and "Safe" compare a journal's impact with the typical impact of the best matching journals. They do not predict acceptance.
+
+## How well it works
+
+Published papers were entered without telling Ronda where they appeared. The table shows how often the journal that published a paper was among the first 5, 10 and 20 suggestions. This is a strict test, because other journals on the list may suit a paper just as well.
+
+| Test papers | Input | Top 5 | Top 10 | Top 20 |
+|---|---|---|---|---|
+| 108 recent papers from 15 biomedical areas | title and abstract | 34% | 47% | 57% |
+| same papers | plus authors | 47% | 57% | 66% |
+| same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
+| 37 papers from social science, economics, business and environment | title and abstract | 14% | 19% | 32% |
+
+The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
+
+**Impact is an estimate.** Official Journal Impact Factors are licensed. `tools/update_journals.py` explains the calculation. In a check against 84 published 2025 figures, the typical error was 6% for journals with a detailed estimate and 19% for the others, with a few journals off by up to a factor of two. The most cited journals are underestimated, so everything above 20 is shown as "20+".
+
+## What is updated, and how
+
+| File | Content | Updated by | When |
+|---|---|---|---|
+| `data/calls.json` | open calls | `tools/update_calls.py` | every Monday |
+| `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday |
+| `data/words.json` | word profiles | `tools/update_words.py` | every month |
+| `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
+
+GitHub runs these by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
+
+The journal table is the only part that uses OpenAlex, whose data are free to copy (CC0). It does so in the background once a week. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
+
+- **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. Volume and issue numbers are refreshed every week, except for *The Lancet*, *Cell* and *The BMJ*, whose picture addresses cannot be predicted. For these, open the current issue, copy the address of the cover picture and paste it under `fixed` in `data/covers.json`. A journal whose cover cannot be loaded is left out of the gallery.
+
+## Where the open calls come from
+
+| Source | What is read | How |
+|---|---|---|
+| Taylor & Francis, Routledge, Cogent, Dove | all calls | every Monday |
+| Frontiers | research topics of the journals under `frontiers` | every Monday |
+| MDPI | special issues of the journals under `mdpi` (titles and deadlines only) | every Monday |
+| Springer Nature, BMC, Nature Portfolio | collections of the journals under `springer_nature` | every Monday, when their site answers |
+| Cambridge University Press, JMIR Publications | calls of the journals under `cambridge` and `jmir` | every Monday |
+| [McMaster Institute for Research on Aging](https://mira.mcmaster.ca/resources/calls-for-papers/) | its list of calls on aging from Oxford, Springer Nature, Cell Press and others | every Monday |
+| BMJ, Sage, APA, Elsevier, Wiley, Oxford, PLOS and others | single calls in `data/manual_calls.json` | by hand |
+
+BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages, so their calls do not renew by themselves. On the page, every call says when it was confirmed, or that it was found by web search and still needs checking.
+
+- **Which journals are checked:** edit `data/sources.json`.
+- **Adding a call by hand:** add an entry to `data/manual_calls.json`. Use `"confirmed": true` if you saw it on the publisher's page, or `"via": "web search"` if not. It disappears by itself after its deadline.
+- Only titles, journals, deadlines, links and a few key words are stored, not the publishers' texts.
+
+## Privacy
+
+About 25 single words from the title and abstract, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. This site has no server and stores nothing. The covers on the start page are loaded from the publishers' websites, which can see a visitor's internet address but nothing that is entered in Ronda.
+
+## Limits
+
+- Similar papers and group papers come from PubMed. The fewer of the journals closest in content are in PubMed, the less similar papers count. Fields outside PubMed rest on the word profiles.
+- About 390 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
+- About 4,100 journals are in the table, most of them from health, life and social sciences. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
+
+## Copies and changes
+
+This repository is the complete copy of Ronda. To change something, edit a file here (pencil icon) or upload a new version. The page is updated within a few minutes.
+
+## Files
+
+`index.html` and `style.css` are the page, `cards.js` the turning journal covers, `app.js` the behaviour, `engine.js` the matching, `reader.js` reads Word and PDF files, `logo/` holds the logo. Journal covers remain the property of their owners.

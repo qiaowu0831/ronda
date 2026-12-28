@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronda: find the right journal for your paper</title>
+<meta name="description" content="Paste a title or abstract and get a ranked list of journals, with similar papers, your group's history, impact and open calls for papers.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f131a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="logo/ronda-icon.svg?v=2">
+<link rel="apple-touch-icon" href="logo/ronda-icon.png?v=2">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./" aria-label="Ronda, start page">
+    <svg class="logo" viewBox="7.7 31 256.6 72" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4.4"><path d="M10 102.1V40H27a15.5 15.5 0 0 1 0 31H10"/><path d="M24.4 71h5.2L46 102.1H40.8Z" fill="currentColor" stroke="none"/><g class="orb"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5" fill="var(--dot)" stroke="none"/></g><path d="M113 102.1V57.9M113 77a17 17 0 0 1 34 0V102.1"/><circle cx="183" cy="80" r="20"/><path d="M203 32V102.1"/><circle cx="241" cy="80" r="20"/><path d="M261 57.9V102.1"/></g></svg>
+    <span class="full"><b>R</b>elevant <b>O</b>utlets from <b>N</b>etworks, <b>D</b>ata and <b>A</b>bstracts</span>
+  </a>
+  <nav><a href="#how">How it works</a><a href="#about">About</a></nav>
+</header>
+
+<main>
+  <div class="stage">
+    <div class="pitch">
+      <h1>Find the right journal <br>for your paper.</h1>
+      <p>Ronda works like a roundabout. Your paper drives in, circles past thousands of journals, and takes the exit that fits it best.</p>
+    </div>
+
+    <form id="form" autocomplete="off">
+      <label class="hide" for="title">Title</label>
+      <textarea id="title" rows="1" placeholder="Title"></textarea>
+      <label class="hide" for="abstract">Abstract</label>
+      <textarea id="abstract" rows="3" placeholder="Abstract. A title alone works, but an abstract gives better matches."></textarea>
+
+      <div class="field" id="f-authors" hidden>
+        <label for="authors">Authors</label>
+        <textarea id="authors" rows="1" placeholder="First Last, First Last, First Last"></textarea>
+        <p class="hint">Adds the journals where you and your coauthors have published. Full first names work best.</p>
+      </div>
+      <div class="field" id="f-refs" hidden>
+        <label for="refs">References</label>
+        <textarea id="refs" rows="2" placeholder="Paste references that include DOIs"></textarea>
+        <p class="hint">Adds the journals you cite. Filled in automatically from Word files that use Zotero.</p>
+      </div>
+      <div class="field" id="f-more" hidden>
+        <label for="data">Data source or keywords</label>
+        <input type="text" id="data" placeholder="For example: longitudinal cohort, blood DNA methylation">
+        <label for="kind">Article type</label>
+        <select id="kind">
+          <option value="article">Original research</option>
+          <option value="review">Review</option>
+        </select>
+      </div>
+
+      <div class="bar">
+        <button type="button" class="add" aria-expanded="false" aria-controls="f-authors">Authors</button>
+        <button type="button" class="add" aria-expanded="false" aria-controls="f-refs">References</button>
+        <button type="button" class="add" aria-expanded="false" aria-controls="f-more">More</button>
+        <span class="upload"><input type="file" id="file" accept=".docx,.pdf,.txt"><label for="file" class="add">Upload manuscript</label></span>
+        <button type="button" class="add" id="clear" hidden>Clear</button>
+        <button type="submit" id="go">Find journals</button>
+      </div>
+    </form>
+    <p class="note" id="fileNote" aria-live="polite">Word and PDF files are read on your computer and never uploaded. <button type="button" class="text" id="example">Try an example</button></p>
+    <ul id="steps" hidden></ul>
+    <div id="error" role="alert" hidden></div>
+
+    <section class="fan" id="fan" aria-label="Well-known journals. Drag, or use the arrow keys, to turn."></section>
+  </div>
+
+  <div id="results" aria-live="polite" hidden></div>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="four">
+      <div><h3>Similar papers</h3><p>Finds recent papers that share your key terms, and checks where they were published.</p></div>
+      <div><h3>Journal content</h3><p>Looks at what each journal actually publishes, not only what its aims and scope say.</p></div>
+      <div><h3>Your group and references</h3><p>Considers where you and your coauthors have published, and which journals you cite.</p></div>
+      <div><h3>Impact and open calls</h3><p>Lets you choose how high to aim, and highlights special issues that match your paper.</p></div>
+    </div>
+    <p id="callStatus" class="hint"></p>
+  </section>
+</main>
+
+<dialog id="about-journal" aria-labelledby="dj-name"></dialog>
+
+<footer id="about">
+  <div>
+    <p><b>Impact</b> is an estimate based on open citation data, on a scale close to the Journal Impact Factor. It is typically within 20% of the published figure, but a few journals are off by up to a factor of two. The official figures are licensed and cannot be shown here. Impact does not predict acceptance.</p>
+    <p><b>Privacy.</b> About 25 single words from your title, abstract and keywords, and the author names, are sent to Europe PMC to find matches. Cited DOIs are sent to Crossref. Both are public research databases. Your text itself stays in your browser, and this website stores nothing. The journal covers on the start page are loaded from the publishers' websites, which can see your internet address, as on any website, but nothing you enter here.</p>
+  </div>
+  <div>
+    <p><b>Data.</b> Papers from <a href="https://europepmc.org" target="_blank" rel="noopener">Europe PMC</a> and <a href="https://www.crossref.org" target="_blank" rel="noopener">Crossref</a>. Journal details and impact are taken once a week from the open data of <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a> (CC0) and come with this site. Always check a journal's own page before you submit.</p>
+    <p>Journal covers are shown directly from the publishers' websites and remain the property of their owners. The publishers are not connected with this site.</p>
+    <p class="copyright">Copyright 2026, Qiao Wu, who created and maintains Ronda.</p>
+  </div>
+</footer>
+
+<script src="engine.js"></script>
+<script src="reader.js"></script>
+<script src="cards.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
