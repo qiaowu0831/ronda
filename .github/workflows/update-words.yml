@@ -1,0 +1,26 @@
+name: Rebuild journal word profiles
+
+on:
+  schedule:
+    - cron: "41 2 3 * *"   # on the third of every month, 02:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: update-data
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read recent titles of every journal
+        run: python3 tools/update_words.py
+      - name: Save the new profiles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/words.json
+          git diff --cached --quiet || (git commit -m "Rebuild journal word profiles" && git push)
