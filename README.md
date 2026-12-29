@@ -17,7 +17,7 @@ A free web page that recommends journals for a manuscript. Paste a title or abst
 | Your group | 0.7 | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
 | Journals you cite | 0.4 | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
 | Impact | 0.63, or 0 to 1.5 with the slider | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
-| Open calls | 0.15 | Special issues in `data/calls.json` whose topic matches the manuscript |
+| Open calls | 0.15 | Special issues in `data/calls.json` whose topic matches the manuscript. The three closest calls stand above the journals, whether or not their journal is on the list |
 
 For each of the first four signals, the strongest journal gets the full points and the others proportionally less. The weights are at the top of `engine.js`.
 
@@ -36,10 +36,10 @@ Published papers were entered without telling Ronda where they appeared. The tab
 
 | Test papers | Input | Top 5 | Top 10 | Top 20 |
 |---|---|---|---|---|
-| 108 recent papers from 15 biomedical areas | title and abstract | 41% | 56% | 65% |
-| same papers | plus authors | 48% | 63% | 69% |
+| 108 recent papers from 15 biomedical areas | title and abstract | 44% | 58% | 67% |
+| same papers | plus authors | 50% | 64% | 71% |
 | same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
-| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 38% |
+| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 35% |
 
 The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the earlier method, used until 29 December 2026, it was 13%.
 
@@ -53,13 +53,14 @@ The weights were chosen with the help of these papers, so results for new papers
 |---|---|---|---|
 | `data/calls.json` | open calls | `tools/update_calls.py` | every Monday |
 | `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
+| `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two months |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
-GitHub runs the weekly and monthly updates by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
+GitHub runs the daily, weekly and monthly updates by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
 
-The journal table is the only part that uses OpenAlex, whose data are free to copy (CC0). It does so in the background once a week. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
+The journal table and the list of recent topics are the only parts that use OpenAlex, whose data are free to copy (CC0). They do so in the background. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
 - **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. Volume and issue numbers are refreshed every week, except for *The Lancet*, *Cell* and *The BMJ*, whose picture addresses cannot be predicted. For these, open the current issue, copy the address of the cover picture and paste it under `fixed` in `data/covers.json`. A journal whose cover cannot be loaded is left out of the gallery.
 
@@ -88,7 +89,8 @@ Up to 25 single words from the title, abstract and keywords, each in singular an
 ## Limits
 
 - Similar papers and group papers come from PubMed. The fewer of the journals closest in content are in PubMed, the less similar papers count. Fields outside PubMed rest on the word profiles.
-- About 390 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
+- About 340 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
+- "What it publishes most recently" shows the main topics of a journal's articles and reviews of the last 12 months. Until a journal has been checked, or if it published fewer than eight, the line shows its topics of all years and says so.
 - About 4,100 journals are in the table, most of them from health, life and social sciences. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
 
 ## Copies and changes

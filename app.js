@@ -45,6 +45,7 @@
   const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
   const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
   tableReady.catch(() => { /* reported when a search starts */ });
+  const recentReady = load("data/recent.json").then(Engine.setRecent).catch(() => { /* the topics of all years are shown instead */ });
   const about = x => x >= 20 ? "20+" : x >= 10 ? String(Math.round(x)) : x.toFixed(1);
 
   /* ---------- journal cards ---------- */
@@ -168,6 +169,7 @@
     try {
       await callsReady;
       await tableReady.catch(() => { throw new Engine.ApiError("network", "The journal table could not be loaded. Please reload the page."); });
+      await recentReady;
       state = await Engine.search(input, { signal: mine.signal, onStep });
       matched = Engine.matchCalls(callData.calls, title, input.abstract).filter(c => c.match >= GOOD_CALL);
       view = "all";
@@ -233,7 +235,7 @@
     if (view === "calls") return drawCalls();
     const all = view === "all" ? rows : rows.filter(r => r.tier === view), some = all.slice(0, limit);
     $("list").replaceChildren(
-      view === "all" ? "" : el("p.tip", null, TIERS[view][1](typical)),
+      view === "all" ? bestCalls() : el("p.tip", null, TIERS[view][1](typical)),
       some.length ? el("div.list", null, some.map(card)) : el("p.tip", null, "No journal here with the current settings."),
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${all.length - some.length})`) : "",
       view === "all" && state.unlisted.length ? el("p.tip", { style: "margin-top:20px" }, `Also published papers like yours, but Ronda has no details on them yet: ${state.unlisted.slice(0, 6).join(", ")}.`) : "");
@@ -241,6 +243,14 @@
   const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : "no deadline given";
   const source = c => c.manual && !c.confirmed ? "Found by web search, not yet confirmed on the publisher's page."
     : c.via ? `Listed by ${c.via} on ${niceDate(c.checked)}.` : `Confirmed open on ${niceDate(c.checked)}.`;
+  /* The best matching calls stand above the journals, also when their journal is further down or not on the list. */
+  function bestCalls() {
+    if (!callData.calls.length) return "";
+    if (!matched.length) return el("p.tip", null, "No open call on file closely matches this paper.");
+    return el("section.open", null, el("h3", null, "Open calls that may fit"),
+      matched.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, `${c.journals.slice(0, 2).join(", ")}${c.journals.length > 2 ? " and others" : ""}, ${deadline(c)}`))),
+      matched.length > 3 ? el("button.text", { type: "button", onclick: () => { view = "calls"; limit = 10; draw(); } }, `All ${matched.length} open calls`) : null);
+  }
   function drawCalls() {
     const some = matched.slice(0, limit);
     $("list").replaceChildren(
@@ -274,7 +284,8 @@
         el("details", null, el("summary", null, "Details"),
           r.similar.length ? [el("h4", null, "Papers like yours"), el("ul", null, r.similar.slice(0, 5).map(p => paper(p, p.year)))] : null,
           r.group.length ? [el("h4", null, "From your group"), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
-          r.topics.length ? [el("h4", null, "What it publishes most"), el("div", null, r.topics.join(", "))] : null,
+          r.recent.length ? [el("h4", null, "What it publishes most recently"), el("div", null, r.recent.join(", "))]
+            : r.topics.length ? [el("h4", null, "What it publishes most, all years"), el("div", null, r.topics.join(", "))] : null,
           el("div.links", null,
             safeUrl(r.home) ? link("Journal website", r.home) : null,
             link("Aims and scope", webSearch(`"${r.name}" journal aims and scope`)),

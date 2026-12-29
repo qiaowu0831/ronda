@@ -109,6 +109,7 @@ article small{display:block;font-size:15px;color:var(--soft)}
 .meter{height:3px;border-radius:2px;background:var(--line);margin:12px 0 4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}
 .why{margin:9px 0 0}
 .call{display:block;margin:9px 0 0;padding-left:15px;position:relative}.call::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:7px;border-radius:50%;background:var(--dot)}
+.open{margin:14px 0 0;padding:18px 20px 16px;background:var(--panel);border-radius:14px}.open h3{font-size:16px;font-weight:400}.open small{display:block;font-size:15px;color:var(--soft)}.open button{margin:10px 0 0;font-size:15px}
 details{font-size:15px;margin-top:9px}summary{cursor:pointer;color:var(--soft);width:max-content;max-width:100%;list-style:none;text-decoration:underline;text-decoration-color:var(--line)}summary::-webkit-details-marker{display:none}summary:hover{color:var(--ink)}
 details h4{font-weight:400;font-size:15px;margin:12px 0 2px}
 details ul{margin:0;padding:0;list-style:none}details li{margin:5px 0}

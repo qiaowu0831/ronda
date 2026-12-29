@@ -2,8 +2,9 @@
  * Everything runs in the visitor's browser. Similar papers and papers by the authors
  * are looked up live in Europe PMC, cited DOIs in Crossref. Both are public databases
  * that need no key and have no daily limit. Everything else comes with the site:
- * journal details in data/journals.json, word profiles in data/words.json, the weights
- * of topic words in data/topics.json, open calls in data/calls.json.
+ * journal details in data/journals.json, their topics of the last 12 months in
+ * data/recent.json, word profiles in data/words.json, the weights of topic words in
+ * data/topics.json, open calls in data/calls.json.
  */
 "use strict";
 
@@ -48,6 +49,11 @@ const Engine = (() => {
       journals.set(id, { id, name, impact, publisher, home, apc, doaj: !!doaj, topics });
       for (const i of issns(issn)) byIssn.set(i, id);
     }
+  }
+  /* Main topics of the papers of the last 12 months (data/recent.json, tools/update_recent.py). */
+  const recent = new Map();
+  function setRecent(data) {
+    for (const [id, [, topics]] of Object.entries(data.journals)) if (topics.length) recent.set(Number(id), topics.map(t => data.topics[t]).filter(Boolean));
   }
   /* Word profiles: the words each journal uses more often in its titles than other journals
    * do (data/words.json, tools/update_words.py). They cover every field, also those that
@@ -371,7 +377,7 @@ const Engine = (() => {
         id, name: j.name, publisher: j.publisher, impact: j.impact, fit: fit / max, close: content >= CLOSE,
         score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length ? W.call * Math.min(1, open[0].match * 3) : 0),
         similar: state.papersBy.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
-        topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
+        recent: recent.get(id) || [], topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
       });
     }
     const best = Math.max(...rows.map(r => r.fit), 0.0001);
@@ -387,5 +393,5 @@ const Engine = (() => {
     return { rows, typical };
   }
 
-  return { search, rank, matchCalls, parseAuthors, setJournals, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, rank, matchCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();
