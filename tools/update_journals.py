@@ -28,6 +28,17 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent.parent / "data"
 SCALE_ARTICLES, SCALE_READY, CAP = 0.45, 0.76, 0.975
 MOST, TOPICS = 10000, 4           # journals to add at most with --grow, topics per journal
+# Journals that OpenAlex lists under a former name or in another script
+NAMES = {4210192535: "JAMA Pediatrics",
+         78750095: "Biopsychosocial Science and Medicine",
+         115510430: "Alcohol, Clinical & Experimental Research",
+         153257185: "BMC Primary Care",
+         155422402: "Clinical and Experimental Pediatrics",
+         189543122: "Investigative and Clinical Urology",
+         4210232398: "Journal of Neurologic Physical Therapy",
+         4306557092: "Journal of Geriatric Cardiology",
+         4306496843: "Korean Journal of Community Nutrition",
+         118634233: "Zoological Research"}
 FIELDS = "id,display_name,issn,summary_stats,counts_by_year,topics,is_in_doaj,apc_usd,homepage_url,host_organization_name,type"
 TODAY = dt.date.today()
 KEY = os.environ.get("OPENALEX_KEY", "").strip()
@@ -97,7 +108,8 @@ def row(s, old, names):
         topics.append(int(k))
     home = s.get("homepage_url") or ""
     impact, checked = (old[3], old[4]) if old and old[4] else (round(SCALE_READY * ready(s), 1), "")
-    return [int(s["id"].rsplit("/S", 1)[-1]), re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), impact, checked,
+    number = int(s["id"].rsplit("/S", 1)[-1])
+    return [number, NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), impact, checked,
             s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics]
 
 
