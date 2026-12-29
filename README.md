@@ -71,7 +71,7 @@ The journal table and the list of recent topics are the only parts that use Open
 | Taylor & Francis, Routledge, Cogent, Dove | all calls | every Monday |
 | Frontiers | research topics of the journals under `frontiers` | every Monday |
 | MDPI | special issues of the journals under `mdpi` (titles and deadlines only) | every Monday |
-| Springer Nature, BMC, Nature Portfolio | collections of the journals under `springer_nature` | every Monday, when their site answers |
+| Springer Nature, BMC, Nature Portfolio | all open collections of the journals under `springer_nature` | every Monday |
 | Cambridge University Press, JMIR Publications | calls of the journals under `cambridge` and `jmir` | every Monday |
 | [McMaster Institute for Research on Aging](https://mira.mcmaster.ca/resources/calls-for-papers/) | its list of calls on aging from Oxford, Springer Nature, Cell Press and others | every Monday |
 | BMJ, Sage, APA, Elsevier, Wiley, Oxford, PLOS and others | single calls in `data/manual_calls.json` | by hand |

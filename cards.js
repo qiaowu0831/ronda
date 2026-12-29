@@ -12,12 +12,18 @@ const Cards = (() => {
       return [...(light ? [light] : []), ...c.address.map(fill)].map(url => ({ url, issue: `volume ${v}, issue ${n}` }));
     });
   }
+  const PATIENCE = 6000;      // milliseconds before the next address is tried
   /* Resolves with the first address that gives a real picture, or null. */
   function load(img, list) {
     return new Promise(done => {
-      let i = -1;
-      const next = () => { if (++i < list.length) img.src = list[i].url; else done(null); };
-      img.addEventListener("load", () => { if (img.naturalWidth >= 100) done(list[i]); else next(); });
+      let i = -1, timer = 0;
+      const next = () => {
+        clearTimeout(timer);
+        if (++i >= list.length) return done(null);
+        img.src = list[i].url;
+        if (i < list.length - 1) timer = setTimeout(next, PATIENCE);      // some servers never answer for an issue that is not out yet
+      };
+      img.addEventListener("load", () => { if (img.naturalWidth < 100) return next(); clearTimeout(timer); done(list[i]); });
       img.addEventListener("error", next);
       next();
     });
