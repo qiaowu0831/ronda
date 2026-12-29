@@ -10,14 +10,23 @@ A free web page that recommends journals for a manuscript. Paste a title or abst
 
 ## How journals are ranked
 
-| Signal | Where it comes from |
-|---|---|
-| Similar papers | The 100 PubMed papers of the last 10 years that best match the 25 most telling words of the title and abstract (Europe PMC). Retracted papers are skipped |
-| Journal content | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser |
-| Your group | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
-| Journals you cite | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
-| Impact | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
-| Open calls | Special issues in `data/calls.json` whose topic matches the manuscript |
+| Signal | Points at most | Where it comes from |
+|---|---|---|
+| Similar papers | 1 | The 100 PubMed papers of the last 10 years that are closest to the title and abstract (Europe PMC). Newer papers count more. Retracted papers are skipped |
+| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser |
+| Your group | 0.7 | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
+| Journals you cite | 0.4 | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
+| Impact | 0.63, or 0 to 1.5 with the slider | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
+| Open calls | 0.15 | Special issues in `data/calls.json` whose topic matches the manuscript |
+
+For each of the first four signals, the strongest journal gets the full points and the others proportionally less. The weights are at the top of `engine.js`.
+
+**How similar papers are found:**
+
+1. The 25 most telling words of the manuscript are chosen. A word is telling if it is frequent in the manuscript, rare in other abstracts, and of the kind that authors put in titles. This keeps "puberty" and drops "quantified". The weights of 37,000 words come from 130,000 abstracts (`data/topics.json`).
+2. Europe PMC is asked for papers that contain at least two of the 12 best words, and for papers that contain any of the 25, where the best words count more. This gives up to 300 papers.
+3. These papers are compared with the manuscript inside the browser, by title and abstract (BM25, a standard measure of text similarity).
+4. A paper's points are its similarity squared, minus 10% for every year of age. The 100 papers with the most points count for their journals.
 
 "Ambitious", "Realistic" and "Safe" compare a journal's impact with the typical impact of the best matching journals. They do not predict acceptance.
 
@@ -27,10 +36,12 @@ Published papers were entered without telling Ronda where they appeared. The tab
 
 | Test papers | Input | Top 5 | Top 10 | Top 20 |
 |---|---|---|---|---|
-| 108 recent papers from 15 biomedical areas | title and abstract | 34% | 47% | 57% |
-| same papers | plus authors | 47% | 57% | 66% |
+| 108 recent papers from 15 biomedical areas | title and abstract | 41% | 56% | 65% |
+| same papers | plus authors | 48% | 63% | 69% |
 | same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
-| 37 papers from social science, economics, business and environment | title and abstract | 14% | 19% | 32% |
+| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 38% |
+
+The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the earlier method, used until 29 December 2026, it was 13%.
 
 The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
 
@@ -43,9 +54,10 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/calls.json` | open calls | `tools/update_calls.py` | every Monday |
 | `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
+| `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
-GitHub runs these by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
+GitHub runs the weekly and monthly updates by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
 
 The journal table is the only part that uses OpenAlex, whose data are free to copy (CC0). It does so in the background once a week. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
@@ -71,7 +83,7 @@ BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages,
 
 ## Privacy
 
-Up to 25 single words from the title, abstract and keywords, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
+Up to 25 single words from the title, abstract and keywords, each in singular and plural, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
 
 ## Limits
 

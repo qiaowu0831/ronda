@@ -36,7 +36,6 @@
   let callData = { calls: [], status: {} };
   const callsReady = fetch("data/calls.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     callData = d;
-    Engine.setCommon(d.calls);
     const by = {};
     for (const c of d.calls) by[c.publisher] = (by[c.publisher] || 0) + 1;
     const from = Object.keys(by).sort((a, b) => by[b] - by[a]);
@@ -44,7 +43,7 @@
       ? `${d.calls.length.toLocaleString("en-US")} open calls on file, from ${from.slice(0, 4).join(", ")}${from.length > 4 ? ` and ${from.length - 4} other publishers` : ""}. Last updated ${niceDate(d.updated)}.` : "";
   }).catch(() => { $("callStatus").textContent = "The list of open calls could not be loaded, so special issues will not be shown."; });
   const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords)]);
+  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
   tableReady.catch(() => { /* reported when a search starts */ });
   const about = x => x >= 20 ? "20+" : x >= 10 ? String(Math.round(x)) : x.toFixed(1);
 

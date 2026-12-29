@@ -1,20 +1,23 @@
 /* Ronda: matching engine.
  * Everything runs in the visitor's browser. Similar papers and papers by the authors
  * are looked up live in Europe PMC, cited DOIs in Crossref. Both are public databases
- * that need no key and have no daily limit. Everything about the journals comes with
- * the site: details in data/journals.json, word profiles in data/words.json, open
- * calls in data/calls.json.
+ * that need no key and have no daily limit. Everything else comes with the site:
+ * journal details in data/journals.json, word profiles in data/words.json, the weights
+ * of topic words in data/topics.json, open calls in data/calls.json.
  */
 "use strict";
 
 const Engine = (() => {
-  /* Weights were checked on 120 recent papers from 15 fields (see README).
-   * "impact" is set by the slider on the page. */
-  const W = { papers: 1, content: 1, group: 1.1, cited: 0.4, call: 0.15 };
+  /* Weights were checked on 120 recent papers from 15 fields (see README). Order chosen by
+   * Qiao Wu: similar papers and journal content count most, then the coauthors' journals,
+   * then the cited journals. "impact" is set by the slider on the page. */
+  const W = { papers: 1, content: 1, group: 0.7, cited: 0.4, call: 0.15 };
   const IMPACT_MAX = 1.5;          // weight of impact when the slider is at "aim high" (grows with its square)
   const REVIEW_ONLY = /^(annual review|nature reviews|trends in|current opinion)|\breviews?$/i;
   const CLOSE = 0.4;               // content match from which it is given as a reason
   const PAPERS = 100, PAPER_YEARS = 10, GROUP_YEARS = 5, WORDS = 25;
+  const PAIRS = 12, LONGEST = 7500;      // words that are asked for in pairs, and the longest question (in characters) Europe PMC is sent
+  const PER_YEAR = 0.9;                  // newer papers count more: 10% less for every year of age
 
   class ApiError extends Error {
     constructor(kind, message) { super(message); this.kind = kind; }
@@ -110,13 +113,19 @@ const Engine = (() => {
     return null;
   }
   const NOT_PAPERS = 'NOT PUB_TYPE:("Retracted Publication" OR "Retraction of Publication" OR "Editorial" OR "Comment" OR "News" OR "Published Erratum")';
-  async function europePmc(query, size, signal) {
-    const d = await ask("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" +
-      new URLSearchParams({ query: `${query} AND SRC:MED ${NOT_PAPERS}`, format: "json", pageSize: size, resultType: "lite" }), signal);
-    return d && ((d.resultList || {}).result || []).map(x => ({
-      title: plain(x.title), year: Number(x.pubYear) || "", authors: x.authorString || "", journalName: x.journalTitle || "",
-      url: x.doi ? `https://doi.org/${x.doi}` : `https://europepmc.org/article/MED/${x.id}`, journal: journalOf(issns(x.journalIssn))
-    }));
+  const pmcAddress = (query, size, detail) => "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" +
+    new URLSearchParams({ query: `${query} AND SRC:MED ${NOT_PAPERS}`, format: "json", pageSize: size, resultType: detail });
+  /* With detail "core" the answer contains the abstracts, with "lite" only titles. */
+  async function europePmc(query, size, signal, detail = "lite") {
+    const d = await ask(pmcAddress(query, size, detail), signal);
+    return d && ((d.resultList || {}).result || []).map(x => {
+      const j = (x.journalInfo || {}).journal || {};
+      return {
+        id: x.id, title: plain(x.title), abstract: x.abstractText || "", date: x.firstPublicationDate || "", year: Number(x.pubYear) || "", authors: x.authorString || "",
+        journalName: x.journalTitle || j.medlineAbbreviation || j.title || "", journal: journalOf(issns(x.journalIssn || `${j.issn} ${j.essn}`)),
+        url: x.doi ? `https://doi.org/${x.doi}` : `https://europepmc.org/article/MED/${x.id}`
+      };
+    });
   }
 
   /* ---------- authors ---------- */
@@ -241,39 +250,58 @@ const Engine = (() => {
   }
 
   /* ---------- papers like this one ----------
-   * The most telling words of the manuscript are looked up in PubMed records, through
-   * Europe PMC. Only these single words are sent, never the text. */
-  const FILLER = new Set(("additional again against although among analyses analyzed assess assessed associate assessment available being better both cohort " +
-    "cohorts common compare compared comparison considered consistent contribute control controls current currently demonstrate demonstrated " +
-    "describe despite develop developed developing development differ difference differences different distinct examine examined examines examining " +
-    "early evaluate evaluated evidence explore explored following further furthermore future greater group groups higher highest however identified " +
-    "identify impact implications important improve increase increased increasing independent indicate indicated individual individuals investigate " +
-    "investigated investigates known large larger later less level levels like likely limited little long lower main major measure measured measures " +
-    "model models multiple number observed obtained occur only overall participants particularly patients people performed population possible " +
-    "potential predict predicted present previous primary probing promising promote provide provided provides question rates recently reduced " +
-    "related relate relationship relationships relative relevant remain remains reported reports respectively samples sample score scores seven " +
-    "several show showed shown significant significantly similar since single size small specific still strong stronger strongly studied support " +
-    "suggested suggesting tested testing third three through thus time today together total toward trained treatment trial typically underlying " +
-    "understand understanding unique unknown useful value values various versus well whereas whether while widely will work world year years yield").split(" "));
-  let common = { size: 0, df: new Map() };
-  /* The texts of the open calls show which words are common in research and which are telling.
-   * Only Frontiers and Springer Nature are used: the search was tested with them, and lists of
-   * bare titles from other publishers would tilt the counts. */
-  function setCommon(calls) {
-    const df = new Map();
-    calls = calls.filter(c => (c.publisher === "Frontiers" || c.publisher === "Springer Nature") && !/^the McMaster/.test(c.via || ""));
-    for (const c of calls)
-      for (const w of new Set(fold([c.title, ...(c.terms || [])].join(" ")).split(/[^a-z0-9]+/))) df.set(w, (df.get(w) || 0) + 1);
-    common = { size: calls.length, df };
+   * 1. The 25 most telling words of the manuscript are chosen: words that are frequent in it,
+   *    rare elsewhere, and of the kind that authors put in titles (data/topics.json). This keeps
+   *    "puberty" and drops "quantified".
+   * 2. Europe PMC is asked for papers that contain at least two of the 12 best words, and for
+   *    papers that contain any of the 25, where the best words count more. Only these single
+   *    words are sent, never the text.
+   * 3. The papers found are compared with the manuscript here in the browser, by title and
+   *    abstract (BM25, a standard measure of text similarity, with the weights of step 1). */
+  let topicWeight = new Map(), otherWeight = 7, topicSkip = new Set();
+  function setTopics(data) {
+    topicWeight = new Map(data.words.split(" ").map((w, i) => [w, data.weights[i]]));
+    otherWeight = data.other;
+    topicSkip = new Set(data.skip.split(" "));
   }
-  function tellingWords(title, abstract) {
+  const weightOf = w => topicWeight.has(w) ? topicWeight.get(w) : otherWeight;
+  const stem = w => w.replace(/ies$/, "y").replace(/([^sui])s$/, "$1");
+  /* Keep in step with words() in tools/update_topics.py. */
+  const topicWords = text => fold((text || "").replace(/<[^>]+>/g, " ")).replace(/ageing/g, "aging").split(/[^a-z0-9]+/)
+    .filter(w => w.length > 2 && !topicSkip.has(w) && /[a-z]{2}/.test(w));
+  const countWords = (title, abstract) => {
     const n = new Map();
-    for (const w of fold(`${title || ""} ${title || ""} ${abstract || ""}`).split(/[^a-z0-9]+/))
-      if (w.length > 3 && /[a-z]{3}/.test(w) && !STOP.has(w) && !FILLER.has(w)) n.set(w, (n.get(w) || 0) + 1);
-    const score = ([w, c]) => Math.sqrt(c) * Math.log(1 + (common.size || 1) / (1 + (common.df.get(w) || 0)));
-    return [...n].sort((a, b) => score(b) - score(a) || (a[0] < b[0] ? -1 : 1)).slice(0, WORDS).map(x => x[0]);
+    for (const w of [...topicWords(title), ...topicWords(title), ...topicWords(abstract)]) add(n, stem(w), 1);
+    return n;
+  };
+  /* Each word comes with its singular and plural, because Europe PMC tells them apart. */
+  function tellingWords(title, abstract) {
+    const forms = new Map();
+    for (const w of [...topicWords(title), ...topicWords(abstract)]) if (!(forms.get(stem(w)) || []).includes(w)) push(forms, stem(w), w);
+    return [...countWords(title, abstract)].map(([word, n]) => ({ word, weight: Math.sqrt(n) * weightOf(word) }))
+      .sort((a, b) => b.weight - a.weight || (a.word < b.word ? -1 : 1)).slice(0, WORDS)
+      .map(x => ({ ...x, forms: x.word === "aging" ? ["aging", "ageing"] : [...new Set([...forms.get(x.word).slice(0, 2), x.word, /[^aeiou]y$/.test(x.word) ? x.word.slice(0, -1) + "ies" : x.word + "s"])].slice(0, 3) }));
   }
-  const anyOf = words => `(${words.map(w => `TITLE_ABS:"${w}"`).join(" OR ")})`;
+  const has = (x, n = 3) => `TITLE_ABS:(${x.forms.slice(0, n).join(" OR ")})`;
+  const anyOf = words => `(${words.map(x => has(x)).join(" OR ")})`;
+  const anyWeighted = words => `(${words.map(x => `${has(x)}^${(10 * x.weight / words[0].weight).toFixed(1)}`).join(" OR ")})`;
+  const twoOf = words => `(${words.flatMap((x, i) => words.slice(0, i).map(y => `(${has(x, 2)} AND ${has(y, 2)})`)).join(" OR ")})`;
+  async function similarPapers(words, title, abstract, filter, signal) {
+    let n = PAIRS;
+    while (n > 3 && pmcAddress(twoOf(words.slice(0, n)) + filter, 200, "core").length > LONGEST) n--;
+    const found = await Promise.all([europePmc(twoOf(words.slice(0, n)) + filter, 200, signal, "core"), europePmc(anyWeighted(words) + filter, 100, signal, "core")]);
+    if (!found[0] && !found[1]) return null;
+    const papers = [...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine = countWords(title, abstract), now = Date.now();
+    for (const p of papers) {
+      const theirs = countWords(p.title, p.abstract), size = [...theirs.values()].reduce((a, b) => a + b, 0), k = 2 * (0.6 + 0.4 * size / 130);
+      p.like = 0;
+      for (const [w, c] of mine) if (theirs.has(w)) p.like += weightOf(w) * c / (c + 1.2) * theirs.get(w) / (theirs.get(w) + k);
+      p.abstract = "";
+    }
+    const best = Math.max(0.0001, ...papers.map(p => p.like));
+    for (const p of papers) p.points = (p.like / best) ** 2 * PER_YEAR ** Math.max(0, (now - (Date.parse(p.date) || now - 1.6e11)) / 3.156e10);
+    return papers.sort((a, b) => b.points - a.points);
+  }
   const sameTitle = (a, own) => own.length >= 20 && norm(a).slice(0, 70) === own;
 
   /* ---------- the search ---------- */
@@ -295,19 +323,19 @@ const Engine = (() => {
 
     onStep("papers", "active", "Looking for papers like yours");
     const kind = input.kind === "review" ? ' AND PUB_TYPE:"Review"' : "";
-    const main = europePmc(`${anyOf(words)} AND HAS_ABSTRACT:Y AND FIRST_PDATE:[${yearsAgo(PAPER_YEARS - 1)} TO ${today()}]${kind}`, PAPERS, signal);
+    const main = similarPapers(words, input.title, input.abstract, ` AND HAS_ABSTRACT:Y AND FIRST_PDATE:[${yearsAgo(PAPER_YEARS - 1)} TO ${today()}]${kind}`, signal);
     const authors = input.authors.length ? groupPapers(input.authors, words, own, signal) : null;
     const refs = input.dois.length ? citedJournals(input.dois, signal) : null;
     if (authors) { onStep("authors", "active", "Looking for papers by you and your coauthors"); authors.catch(() => {}); }
     if (refs) { onStep("cited", "active", "Checking the journals you cite"); refs.catch(() => {}); }
 
-    const papers = ((await main) || []).filter(p => !sameTitle(p.title, own));
+    const papers = ((await main) || []).filter(p => !sameTitle(p.title, own)).slice(0, PAPERS);
     const trust = pubMedTrust(content), answered = !!(await main), papersBy = new Map(), unlisted = new Map(), match = new Map();
-    papers.forEach((p, i) => {
-      if (!p.journal) return p.journalName && add(unlisted, p.journalName, 1);
-      add(match, p.journal, 1 / Math.sqrt(1 + i));
+    for (const p of papers) {
+      if (!p.journal) { if (p.journalName) add(unlisted, p.journalName, 1); continue; }
+      add(match, p.journal, p.points);
       push(papersBy, p.journal, p);
-    });
+    }
     onStep("papers", "done", answered ? `${papers.length} papers like yours in ${papersBy.size + unlisted.size} journals${trust < 0.3 ? ", which count little here because PubMed hardly covers your field" : ""}` : "Europe PMC did not answer, so papers like yours are missing");
 
     const cited = refs && await refs, group = authors && await authors;
@@ -359,5 +387,5 @@ const Engine = (() => {
     return { rows, typical };
   }
 
-  return { search, rank, matchCalls, parseAuthors, setCommon, setJournals, setWords, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, rank, matchCalls, parseAuthors, setJournals, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();
