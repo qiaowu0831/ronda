@@ -29,7 +29,7 @@ based approach approaches advance advances advancing current future perspective 
 important well however through while during further potential provide provides support related contribute contributions
 status open closed deadline ongoing springer nature frontiers participating contribution authors author editors guest limited range broad address scope highlight encourage one two first
 taylor francis routledge cogent dove jmir mdpi cambridge oxford wiley elsevier sage invite invites invited seek seeks seeking especially
-particularly including related relevant interest interested contact email please information researchers scholars manuscript's possible
+particularly inviting calling cordially editor-in-chief including related relevant interest interested contact email please information researchers scholars manuscript's possible
 cookie cookies content update legal cancel location account publications visit full theme themed
 https http www html gmail outlook mailto please deadline january february march april june july august september october november december""".split())
 MONTHS = {m: i for i, m in enumerate(
@@ -142,54 +142,87 @@ def frontiers(slugs, known):
 
 # ---------------------------------------------------------------- Springer Nature
 def springer(pages, known):
-    found = {}
+    """A journal's list gives title, status and deadline of its collections, so it is read every time.
+    The page of a call is read only once, for its topic words and the other journals that take part."""
+    found, failed = {}, []
 
-    def listing(url):
-        return url, fetch(url, tries=1)
+    def listing(job):
+        url, n = job
+        query = ["filter=Open"] * ("link.springer.com" in url) + [f"page={n}"] * (n > 1)
+        return url, n, fetch(url + ("?" + "&".join(query) if query else ""))
 
-    failed = 0
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for url, page in pool.map(listing, pages):
-            if not page:
-                failed += 1
+    def read(url, n, page):
+        """Adds the calls on one page of a list and returns how many pages the list has."""
+        if not page:
+            failed.append(url)
+            return 1
+        m = re.search(r"<title>([^<]+)</title>", page)
+        parts = [p.strip() for p in html.unescape(m.group(1)).split("|")] if m else []
+        name = next((p for p in reversed(parts) if p and not re.search(
+            r"collections|calls? for papers|springer|nature portfolio", p, re.I)), None)
+        site = "https://www.nature.com" if "nature.com" in url else "https://link.springer.com"
+        for card in re.split(r"<article\b", page)[1:]:
+            link = re.search(r'href="[^"]*/collections/([a-z]{8,12})"[^>]*>(.*?)</a>', card, re.S)
+            text = plain(card)
+            status = re.search(r"(?i)submission status\W+(\w+)", text)
+            # The "Collections" page of some Nature journals gives no status; the call's own page does.
+            if not link or (status.group(1).lower() != "open" if status else not url.endswith("/collections")):
                 continue
-            m = re.search(r"<title>([^<]+)</title>", page)
-            parts = [p.strip() for p in html.unescape(m.group(1)).split("|")] if m else []
-            name = next((p for p in reversed(parts) if p and not re.search(
-                r"collections|calls? for papers|springer|nature portfolio", p, re.I)), None)
-            for cid in set(re.findall(r"/collections/([a-z]{8,12})\b", page)):
-                c = found.setdefault("sn" + cid, {
-                    "id": "sn" + cid, "publisher": "Springer Nature", "journals": [],
-                    "url": ("https://www.nature.com" if "nature.com" in url else "https://link.springer.com")
-                    + "/collections/" + cid})
-                if name and name not in c["journals"]:
-                    c["journals"].append(name)
+            c = found.setdefault("sn" + link.group(1), {
+                "id": "sn" + link.group(1), "publisher": "Springer Nature", "journals": [],
+                "title": clean(link.group(2)), "url": f"{site}/collections/{link.group(1)}"})
+            if status:
+                due = re.search(r"(?i)deadline\W+([^|]+)", text)
+                about = re.search(r'(?:data-test="description"|app-card-collection__text")[^>]*>(.*?)</div>', card, re.S)
+                c.update(open=True, deadline=find_date(due.group(1)) if due else None, about=clean(about.group(1)) if about else "")
+            if name and name not in c["journals"]:
+                c["journals"].append(name)
+        if url.endswith("/collections") and "nature.com" in url:
+            return 1                                  # newest first, older ones are closed
+        return min(150, max([int(x) for x in re.findall(r"(?:Page \d+ of |page(?:=|&#x3D;))(\d+)", page)] or [1]))
 
     def detail(c):
-        old = known.get(c["id"])
-        if fresh(old):
-            return {**old, "journals": c["journals"] or old["journals"], "checked": TODAY.isoformat()}
+        old, about = known.get(c["id"]), c.pop("about", "")
+        c["checked"] = TODAY.isoformat()
+        if c.get("open") and old and old.get("read") and old["title"] == c["title"]:
+            c.update(terms=old["terms"], read=old["read"], journals=c["journals"] + [j for j in old["journals"] if j not in c["journals"]])
+            return c
         page = fetch(c["url"], tries=1)
-        if not page:
-            return None
-        text = plain(page)
-        m = re.search(r"(?i)(?:submission )?deadline\W{0,6}([^|]{0,40}\|?[^|]{0,40})", text)
-        c["deadline"] = find_date(m.group(1)) if m else None
-        is_open = re.search(r"(?i)submission status\W{0,6}open|open for submissions|submissions? (?:is|are) open", text)
-        if not is_open and not c["deadline"]:
-            return None
-        h = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.S)
-        if not h:
-            return None
-        c["title"] = html.unescape(re.sub(r"<[^>]+>", "", h.group(1))).strip()
-        c["terms"] = terms(c["title"] + " " + text[:8000])
-        c["read"] = c["checked"] = TODAY.isoformat()
+        text = plain(page[page.find("</h1>"):]) if page and "</h1>" in page else ""
+        if not c.get("open"):
+            if not re.search(r"(?i)submission status\W+open|\|open for submissions", text[:300]):
+                return None
+            due = re.search(r"(?i)deadline\W+([^|]+)", text[:300])
+            c["deadline"] = find_date(due.group(1)) if due else None
+        body = re.sub(r"(?i)this collection supports and amplifies.{0,250}?\.\|", "|", text)
+        stop = re.search(r"All manuscripts submitted|Submit your manuscript to this|\|Editors?\||\|Articles\||Collection content|To submit, see", body)
+        body = body[:stop.start()] if stop else body[:6000]
+        body = re.sub(r"(?i)^\|?(?:participating journals?:.*?open for submissions|submission status\|open)\|(?:submission deadline\|[^|]*\|)?", "", body)
+        if "participating-journals-link" in (page or ""):
+            more = fetch(c["url"] + "/participating-journals", tries=1)
+            text = text if more else ""               # read this call again next week
+            for j in re.findall(r'participating journal title"[^>]*>([^<]+)</a>', more or ""):
+                if clean(j) not in c["journals"]:
+                    c["journals"].append(clean(j))
+        for j in c["journals"]:
+            body = body.replace(j, " ")
+        c["terms"] = terms(" ".join([c["title"]] * 2 + [about, body]))
+        if text:
+            c["read"] = TODAY.isoformat()
         return c
 
     with ThreadPoolExecutor(WORKERS) as pool:
+        first = [(url, read(url, n, page)) for url, n, page in pool.map(listing, [(url, 1) for url in pages])]
+        for got in pool.map(listing, [(url, n) for url, last in first for n in range(2, last + 1)]):
+            read(*got)
         out = [c for c in pool.map(detail, found.values()) if c]
-    print(f"Springer Nature: {len(out)} open collections from {len(pages) - failed} of {len(pages)} pages")
-    return out, failed < len(pages) / 2
+    for c in out:
+        c.pop("open", None)
+    if failed:      # an unread list must not cost us the calls we already know
+        got = {c["id"] for c in out}
+        out += [c for c in known.values() if c["id"].startswith("sn") and c["id"] not in got]
+    print(f"Springer Nature: {len(out)} open collections from {len(pages) - len(set(failed))} of {len(pages)} lists")
+    return out, len(set(failed)) < len(pages) / 2
 
 
 # ---------------------------------------------------------------- Taylor & Francis

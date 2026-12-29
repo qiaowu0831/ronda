@@ -59,11 +59,11 @@ def refresh(c):
     found, old = [], c.get("issues", [])
     for i in issues[:6]:
         s = state(address(c, *i)[-1])
-        if s != "no":
-            found.append(list(i))
-        if s == "yes":
-            found += [j for j in old if tuple(j) < i][:2]
+        if s == "yes":      # newer issues that gave no clear answer are left out: a cover that hangs keeps its card blank
+            found = [list(i)] + [j for j in old if tuple(j) < i][:2]
             break
+        if s == "unknown":
+            found.append(list(i))
     else:
         found = found[:2] + [j for j in old if j not in found[:2]][:3]
     c["issues"] = [i for k, i in enumerate(found) if i not in found[:k]] or old
