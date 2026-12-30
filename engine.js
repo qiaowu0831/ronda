@@ -285,6 +285,23 @@ const Engine = (() => {
     const day = n => new Date(now - n * 864e5).toLocaleDateString("en-CA"), today = day(0), month = day(30), twoMonths = day(60);
     return calls.filter(c => (!c.deadline || c.deadline >= today) && (!c.checked || c.checked >= (c.deadline ? twoMonths : month)));
   }
+  /* Finds the journals of every call in the journal table, once, so that the calls above the list and the calls at a journal
+   * cannot differ. Calls and table can write the same journal differently ("names", worked out by link_names() in
+   * tools/update_calls.py). "journals" then holds the names of the table, "ids" their numbers, or 0 for journals that are not in it. */
+  function linkCalls(calls, names = {}) {
+    const byName = new Map();
+    for (const j of journals.values()) { const k = nameKey(j.name); if (k && !byName.has(k)) byName.set(k, j.id); }
+    for (const c of calls) {
+      const found = new Map();
+      for (const n of c.journals) {
+        const id = Object.hasOwn(names, n) ? names[n] : byName.get(nameKey(n)), j = journals.get(id);
+        found.set(j ? j.name : n, j ? id : 0);
+      }
+      c.called = c.journals;
+      c.journals = [...found.keys()];
+      c.ids = [...found.values()];
+    }
+  }
   /* Which open calls use which words, and how much. This is the same for every search, so it is worked out once. */
   let callWords = null;
   function readCalls(calls) {
@@ -502,7 +519,7 @@ const Engine = (() => {
    * that a search for a journal can still show its match. */
   function rank(state, { aim = 0.65, minImpact = 0, calls = [] } = {}) {
     const callsBy = new Map(), group = new Map(), groupBy = new Map();
-    for (const c of calls) for (const n of c.journals || []) push(callsBy, nameKey(n), c);
+    for (const c of calls) for (const id of c.ids) if (id) push(callsBy, id, c);
     for (const p of state.groupPapers) {
       const by = p.by.filter(x => x.on);
       if (!p.journal || !by.length) continue;
@@ -517,7 +534,7 @@ const Engine = (() => {
       const reason = content >= CLOSE || state.papersBy.has(id) || state.inWide.has(id) || j.name === FEW && content >= 0.1 || groupBy.has(id) || state.cited.has(id);
       const fit = W.group * (f.group.get(id) || 0) + W.cited * (f.cited.get(id) || 0) + (j.wide
         ? W.papers * (state.nearest.get(id) || 0) : W.papers * state.trust * (state.match.get(id) || 0)) + W.content * content;
-      const open = (callsBy.get(nameKey(j.name)) || []).sort((a, b) => b.match - a.match);
+      const open = (callsBy.get(id) || []).sort((a, b) => b.match - a.match);
       (j.wide ? across : reason && !reviews ? special : rest).push({
         id, name: j.name, publisher: j.publisher, impact: j.impact, fit, close: content >= CLOSE, reviews, wide: !!j.wide, reason, few: j.name === FEW,
         score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
@@ -564,5 +581,5 @@ const Engine = (() => {
     return found.sort((a, b) => b.points - a.points || b.j.impact - a.j.impact).map(x => x.j);
   }
 
-  return { search, closest, rank, matchCalls, findJournals, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, closest, rank, matchCalls, findJournals, openCalls, linkCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();

@@ -45,7 +45,8 @@ The match of a journal is always measured against the best journal of its own ki
 
 1. 70% of the match are shared words. Words that few calls use count more.
 2. 30% is a related subject, even if the words differ, such as "pace of aging" and "epigenetic clocks". `data/related.json` holds 64 numbers for each of 7,800 words, learned from 130,000 papers and the calls themselves.
-3. Up to 60 calls are shown. Those above a match of 0.3 are marked as close, the others as loosely related, because a paper can often be adapted to a call. The three best stand above the journals. All other open calls can be searched by topic or journal.
+3. Up to 60 calls are shown. Those above a match of 0.3 are marked as close, the others as loosely related, because a paper can often be adapted to a call. The three best stand above the journals, with the place of their journal in the list, and again at the journal itself. All other open calls can be searched by topic or journal.
+4. Calls and journal table can write the same journal differently, for example "The Journals of Gerontology, Series A: Biological Sciences and Medical Sciences" and "The Journals of Gerontology Series A". The daily job looks up such names by ISSN at Crossref and saves the result as `names` in `data/calls.json` (`link_names()` in `tools/update_calls.py`). A wrong or missing link can be corrected under `names` in `data/sources.json`: the name in the call, then the number of the journal in `data/journals.json`, or 0 if the journal is not in the table.
 
 **Looking up a journal:** the search field above the results shows the place in the list of its kind, the match and the reasons for any journal in the table, also if it matches too weakly to be suggested. Short forms such as "nat commun" or "PNAS" work.
 

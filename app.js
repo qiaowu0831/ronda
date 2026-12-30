@@ -34,10 +34,15 @@
 
   let state = null, run = null, matched = [], everyCall = [], view = "special", wanted = "", limit = 10, aim = 65, minImpact = 0;
   let callData = { calls: [], status: {} };
-  const callsReady = fetch("data/calls.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
+  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
+  tableReady.catch(() => { /* reported when a search starts */ });
+  const callsReady = load("data/calls.json").then(async d => {
+    await tableReady.catch(() => {});
     // Calls confirmed on the day their publisher was last read carry no date of their own.
     for (const c of d.calls) c.checked = c.checked || d.status[c.publisher] || d.updated;
     d.calls = Engine.openCalls(d.calls);
+    Engine.linkCalls(d.calls, d.names);
     callData = d;
     const by = {};
     for (const c of d.calls) by[c.publisher] = (by[c.publisher] || 0) + 1;
@@ -45,9 +50,6 @@
     $("callStatus").textContent = d.calls.length
       ? `${d.calls.length.toLocaleString("en-US")} open calls on file, from ${from.slice(0, 4).join(", ")}${from.length > 4 ? ` and ${from.length - 4} other publishers` : ""}. Last updated ${niceDate(d.updated)}.` : "";
   }).catch(() => { $("callStatus").textContent = "The list of open calls could not be loaded, so special issues will not be shown."; });
-  const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
-  tableReady.catch(() => { /* reported when a search starts */ });
   const relatedReady = load("data/related.json").then(Engine.setRelated).catch(() => { /* open calls are then matched by shared words only */ });
   const recentReady = load("data/recent.json").then(Engine.setRecent).catch(() => { /* the topics of all years are shown instead */ });
   const about = x => x >= 20 ? "20+" : x >= 10 ? String(Math.round(x)) : x.toFixed(1);
@@ -56,7 +58,7 @@
   load("data/covers.json").then(d => Cards.start($("fan"), d.covers, async card => {
     await Promise.allSettled([tableReady, callsReady]);
     const name = card.name || card.label, same = x => Engine.nameKey(x) === Engine.nameKey(name);
-    const j = [...Engine.journals.values()].find(x => same(x.name)), calls = callData.calls.filter(c => c.journals.some(same));
+    const j = [...Engine.journals.values()].find(x => same(x.name)), calls = callData.calls.filter(c => j ? c.ids.includes(j.id) : c.journals.some(same));
     const box = $("about-journal"), cover = card.cover && el("div.cover", null, el("img", { referrerpolicy: "no-referrer", src: card.cover, alt: `Cover of ${card.label}, ${card.issue}` }));
     const line = (name, value) => value ? [el("dt", null, name), el("dd", null, value)] : [];
     box.replaceChildren(cover || "", el("div.in", null, el("h2", { id: "dj-name" }, card.label),
@@ -331,7 +333,7 @@
     if (wanted.length > 1) return drawFound(special, wide, rest);
     const all = KINDS[view] ? found[view] : tiers[view], some = all.slice(0, limit);
     $("list").replaceChildren(
-      KINDS[view] ? bestCalls(view === "wide") : el("p.tip", null, `${TIERS[view][1](typical)} Ranked mainly by impact, then by match. Each journal's match is measured against the best journal of its own kind, so that both kinds have the same chance.`),
+      KINDS[view] ? bestCalls(found[view], view === "wide") : el("p.tip", null, `${TIERS[view][1](typical)} Ranked mainly by impact, then by match. Each journal's match is measured against the best journal of its own kind, so that both kinds have the same chance.`),
       view === "wide" ? el("p.tip", null, "Ranked on their own, mainly by the papers closest to yours that they published in the last five years.") : "",
       some.length ? el("div.list", null, some.map((r, i) => card(r, i))) : el("p.tip", null, "No journal here with the current settings."),
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${all.length - some.length})`) : "",
@@ -357,18 +359,20 @@
         : `No journal called \u201c${wanted}\u201d among the ${Engine.journals.size.toLocaleString("en-US")} journals Ronda knows. Try fewer letters or the full name.`));
   }
 
-  let wideNames = null;
-  const isWide = name => (wideNames = wideNames || new Set([...Engine.journals.values()].filter(j => j.wide).map(j => Engine.nameKey(j.name)))).has(Engine.nameKey(name));
-  const where = (c, most, wide) => {
-    const names = wide ? [...c.journals].sort((a, b) => isWide(b) - isWide(a)) : c.journals;
-    return `${names.slice(0, most).join(", ")}${names.length > most ? " and others" : ""}, ${deadline(c)}`;
-  };
-  /* The best matching calls of the same kind of journal stand above the journals, also when their journal is further down or not on the list. */
-  function bestCalls(wide) {
-    const calls = matched.filter(c => c.journals.some(n => isWide(n) === wide));
+  const isWide = id => !!id && !!Engine.journals.get(id).wide;
+  const several = (names, most) => `${names.slice(0, most).join(", ")}${names.length > most ? " and others" : ""}`;
+  const where = (c, most) => `${several(c.journals, most)}, ${deadline(c)}`;
+  /* The best matching calls of the same kind of journal stand above the journals, also when their journal is further down or not
+   * on the list. The place of the journal is given, so that everybody can see how the calls and the list belong together. */
+  function bestCalls(rows, wide) {
+    const calls = matched.filter(c => c.ids.some(id => isWide(id) === wide)), place = new Map(rows.map((r, i) => [r.id, i + 1]));
+    const placed = c => {
+      const list = c.journals.map((name, i) => ({ name, at: place.get(c.ids[i]) || Infinity, kind: isWide(c.ids[i]) === wide })).sort((a, b) => a.at === b.at ? b.kind - a.kind : a.at - b.at);
+      return `${several(list.map(x => x.at < Infinity ? `${x.name} (place ${x.at})` : x.name), 2)}${list[0].at < Infinity ? "" : " (not in your list)"}, ${deadline(c)}`;
+    };
     if (!calls.length) return "";
     return el("section.open", null, el("h3", null, `Open calls ${calls[0].close ? "that may fit" : "on related topics"}${wide ? " in interdisciplinary journals" : ""}`),
-      calls.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, where(c, 2, wide)))),
+      calls.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, placed(c)))),
       el("button.text", { type: "button", onclick: () => show("calls") }, matched.length > 3 ? `All ${matched.length} open calls, close and loosely related` : "Search all open calls"));
   }
   const callItem = c => el("li", null, link(c.title, c.url), el("small", null, where(c, 3)),
@@ -378,7 +382,7 @@
     if (wanted.length > 1) {
       // Every open call can be found here, the ones closest to the paper first.
       const words = wanted.toLowerCase().split(/\s+/), rank = new Map(everyCall.map((c, i) => [c.id, i]));
-      const text = c => ` ${[c.title, ...c.journals, ...(c.terms || [])].join(" ").toLowerCase().replace(/ageing/g, "aging").replace(/[^\p{L}\p{N}]+/gu, " ")}`;
+      const text = c => ` ${[c.title, ...c.journals, ...c.called, ...(c.terms || [])].join(" ").toLowerCase().replace(/ageing/g, "aging").replace(/[^\p{L}\p{N}]+/gu, " ")}`;
       const at = c => rank.has(c.id) ? rank.get(c.id) : 1e6;
       calls = callData.calls.filter(c => { const t = text(c); return words.every(w => t.includes(" " + w.replace("ageing", "aging"))); }).sort((a, b) => at(a) - at(b)).map(c => rank.has(c.id) ? everyCall[rank.get(c.id)] : c);
       tip = `${plural(calls.length, "open call")} with \u201c${wanted}\u201d. The ones closest to your paper come first.`;
@@ -419,7 +423,7 @@
         el("small", null, [r.publisher, r.doaj ? "open access" : "", r.apc ? `fee up to $${r.apc.toLocaleString("en-US")}` : ""].filter(Boolean).join(", ")),
         place ? el("p.place", null, place) : null,
         el("p.why", null, sentence(reasons(r).join("; "))),
-        r.calls.slice(0, 2).map(c => link(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
+        r.calls.slice(0, 3).map(c => link(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
         el("details", { open },  el("summary", null, "Details"),
           r.similar.length ? [el("h4", null, "Related papers of the last five years"), similar, more] : null,
           r.group.length ? [el("h4", null, "From your group"), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
