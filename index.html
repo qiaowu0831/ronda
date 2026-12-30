@@ -10,7 +10,7 @@
 <link rel="icon" type="image/svg+xml" href="logo/ronda-icon.svg?v=3">
 <link rel="apple-touch-icon" href="logo/ronda-icon.png?v=3">
 <link rel="canonical" href="https://qiaowu0831.github.io/ronda/">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -54,6 +54,8 @@
         </select>
       </div>
 
+      <label class="whole" id="whole" hidden><input type="checkbox" id="useWhole"> <span id="wholeName"></span></label>
+
       <div class="bar">
         <button type="button" class="add" aria-expanded="false" aria-controls="f-authors">Authors</button>
         <button type="button" class="add" aria-expanded="false" aria-controls="f-refs">References</button>
@@ -63,7 +65,7 @@
         <button type="submit" id="go">Find journals</button>
       </div>
     </form>
-    <p class="note" id="fileNote" aria-live="polite">Word and PDF files are read on your computer and never uploaded. <button type="button" class="text" id="example">Try an example</button></p>
+    <p class="note" id="fileNote" aria-live="polite">Upload the whole manuscript for better matches. Word and PDF files are read on your computer and never uploaded. <button type="button" class="text" id="example">Try an example</button></p>
     <ul id="steps" hidden></ul>
     <div id="error" role="alert" hidden></div>
 
@@ -76,9 +78,9 @@
     <h2>How it works</h2>
     <div class="four">
       <div><h3>Similar papers</h3><p>Finds the papers closest to yours, with more weight on recent ones, and checks where they were published.</p></div>
-      <div><h3>Journal content</h3><p>Looks at what each journal actually publishes, not only what its aims and scope say.</p></div>
+      <div><h3>Journal content</h3><p>Looks at what each journal actually publishes. If you upload the whole manuscript, its introduction, discussion, keywords and cited papers are compared too.</p></div>
       <div><h3>Your group and references</h3><p>Considers where you and your coauthors have published, and which journals you cite.</p></div>
-      <div><h3>Impact and open calls</h3><p>Lets you choose how high to aim, and highlights special issues that match your paper.</p></div>
+      <div><h3>Impact and open calls</h3><p>Lets you choose how high to aim, and lists special issues on your topic, including loosely related ones.</p></div>
     </div>
     <p id="callStatus" class="hint"></p>
   </section>
@@ -89,7 +91,7 @@
 <footer id="about">
   <div>
     <p><b>Impact</b> is an estimate based on open citation data, on a scale close to the Journal Impact Factor. In a check of 120 journals from two publishers, two thirds were within 20% of the published figure. Journals in education and the social sciences are often shown too high, a few by a factor of two to three, and some highly cited journals are shown too low. The official figures are licensed and cannot be shown here. Impact does not predict acceptance.</p>
-    <p><b>Privacy.</b> Up to 25 single words from your title, abstract and keywords, and any author names you enter, are sent to Europe PMC to find matches. Cited DOIs are sent to Crossref. Both are public research databases. Your text itself stays in your browser and is cleared when you close the tab. This site is hosted by GitHub, which logs visitors' internet addresses for security. Visits and searches are counted with <a href="https://www.goatcounter.com/help/privacy" target="_blank" rel="noopener">GoatCounter</a>, without cookies and without storing internet addresses. It learns that a search was made, but not what was entered. The journal covers, and the PDF reader if you upload a PDF, are loaded from other websites, which can see your internet address but nothing you enter here.</p>
+    <p><b>Privacy.</b> Up to 25 single words from your title, abstract and keywords, and any author names you enter, are sent to Europe PMC to find matches. Cited DOIs are sent to Crossref. Both are public research databases. Your text itself stays in your browser and is cleared when you close the tab. An uploaded manuscript is read there too, and nothing from its main text is sent, not even single words. This site is hosted by GitHub, which logs visitors' internet addresses for security. Visits and searches are counted with <a href="https://www.goatcounter.com/help/privacy" target="_blank" rel="noopener">GoatCounter</a>, without cookies and without storing internet addresses. It learns that a search was made, but not what was entered. The journal covers, and the PDF reader if you upload a PDF, are loaded from other websites, which can see your internet address but nothing you enter here.</p>
   </div>
   <div>
     <p><b>Data.</b> Papers from <a href="https://europepmc.org" target="_blank" rel="noopener">Europe PMC</a> and <a href="https://www.crossref.org" target="_blank" rel="noopener">Crossref</a>. Journal details are refreshed every week from the open data of <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a> (CC0), and each impact value about every two months. Open calls are collected every day from publishers' websites and public lists, and some are added by hand. A call is removed when its deadline passes, when its journal no longer lists it, or when nobody has been able to confirm it for one to two months. Always check a journal's own page before you submit.</p>
@@ -98,10 +100,10 @@
   </div>
 </footer>
 
-<script src="engine.js?v=3"></script>
-<script src="reader.js?v=3"></script>
-<script src="cards.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="reader.js?v=4"></script>
+<script src="cards.js?v=4"></script>
+<script src="app.js?v=4"></script>
 <script data-goatcounter="https://qiaowu0831.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 </body>
 </html>

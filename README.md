@@ -6,18 +6,18 @@
 
 **Open it here: https://qiaowu0831.github.io/ronda**
 
-A free web page that recommends journals for a manuscript. Paste a title or abstract, add authors if you like, and get a ranked list with the reasons behind each suggestion. Visitors need no account and nothing to install, and there is no daily limit.
+A free web page that recommends journals for a manuscript. Paste a title or abstract, or upload the whole manuscript, add authors if you like, and get a ranked list with the reasons behind each suggestion. Visitors need no account and nothing to install, and there is no daily limit.
 
 ## How journals are ranked
 
 | Signal | Points at most | Where it comes from |
 |---|---|---|
 | Similar papers | 1 | The 100 PubMed papers of the last 10 years that are closest to the title and abstract (Europe PMC). Newer papers count more. Retracted papers are skipped |
-| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser |
+| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser. An uploaded manuscript is compared as a whole, see below |
 | Your group | 0.7 | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
 | Journals you cite | 0.4 | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
 | Impact | 0.63, or 0 to 1.5 with the slider | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
-| Open calls | 0.15 | Special issues in `data/calls.json` whose topic matches the manuscript. The three closest calls stand above the journals, whether or not their journal is on the list |
+| Open calls | 0.15 | Special issues in `data/calls.json` that are close to the manuscript. Loosely related calls are listed but add no points |
 
 For each of the first four signals, the strongest journal gets the full points and the others proportionally less. The weights are at the top of `engine.js`.
 
@@ -28,6 +28,16 @@ For each of the first four signals, the strongest journal gets the full points a
 3. These papers are compared with the manuscript inside the browser, by title and abstract (BM25, a standard measure of text similarity).
 4. A paper's points are its similarity squared, minus 10% for every year of age. The 100 papers with the most points count for their journals.
 
+**How the whole manuscript is used:** this is optional. `reader.js` finds the introduction, the discussion, the keywords and the titles of the cited papers in a Word, PDF or text file. Each of these parts counts like a text of 75 words next to the title and abstract, however long it is. They are used for the journal content and for the open calls. The search for similar papers still uses the title and abstract only, so nothing from the main text leaves the browser. Methods and results are left out, because they did not improve the matches in tests. A switch under the text turns all this off.
+
+**How open calls are matched:**
+
+1. 70% of the match are shared words. Words that few calls use count more.
+2. 30% is a related subject, even if the words differ, such as "pace of aging" and "epigenetic clocks". `data/related.json` holds 64 numbers for each of 7,800 words, learned from 130,000 papers and the calls themselves.
+3. Up to 60 calls are shown. Those above a match of 0.3 are marked as close, the others as loosely related, because a paper can often be adapted to a call. The three best stand above the journals. All other open calls can be searched by topic or journal.
+
+**Looking up a journal:** the search field above the results shows the place, match and reasons for any journal in the table, also if it matches too weakly to be suggested. Short forms such as "nat commun" or "PNAS" work.
+
 "Ambitious", "Realistic" and "Safe" compare a journal's impact with the typical impact of the best matching journals. They do not predict acceptance.
 
 ## How well it works
@@ -36,12 +46,25 @@ Published papers were entered without telling Ronda where they appeared. The tab
 
 | Test papers | Input | Top 5 | Top 10 | Top 20 |
 |---|---|---|---|---|
-| 108 recent papers from 15 biomedical areas | title and abstract | 44% | 58% | 67% |
-| same papers | plus authors | 50% | 64% | 71% |
+| 108 recent papers from 15 biomedical areas | title and abstract | 46% | 59% | 66% |
+| same papers | plus authors | 53% | 64% | 71% |
 | same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
-| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 35% |
+| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 38% |
+| 259 papers with free full text, most of them from the last week of December 2026 | title and abstract | 32% | 46% | 56% |
+| same papers | whole manuscript | 33% | 47% | 58% |
 
 The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the earlier method, used until 29 December 2026, it was 13%.
+
+Open calls were tested with published papers that had appeared in a call that was still open. The table shows how often this call was among the first 10, 20 and 50 of 16,000 calls.
+
+| Test papers | Input | First 10 | First 20 | First 50 |
+|---|---|---|---|---|
+| 346 papers, method used until 30 December 2026 | title and abstract | 35% | 42% | 53% |
+| same papers, present method | title and abstract | 44% | 54% | 66% |
+| 193 of them with free full text | title and abstract | 48% | 58% | 69% |
+| same 193 papers | whole manuscript | 55% | 63% | 75% |
+
+The earlier method also hid every call below a fixed limit, which left only 24% of the right calls visible.
 
 The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
 
@@ -57,6 +80,7 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two months |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
+| `data/related.json` | which words belong together | `tools/update_related.py` | by hand, every year or two |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
 GitHub runs the daily, weekly and monthly updates by itself and saves the new files. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. GitHub pauses updates in projects without any activity for 60 days, but the daily saving counts as activity. If they ever stand still, turn them back on in the Actions tab.
@@ -95,7 +119,7 @@ BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages,
 
 ## Privacy
 
-Up to 25 single words from the title, abstract and keywords, each in singular and plural, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). Visits and searches are counted with [GoatCounter](https://www.goatcounter.com/help/privacy), without cookies and without storing internet addresses. It learns which page was opened, the site a visitor came from, browser, system, screen width and country, and that a search was made, but not what was entered (`tally()` in `app.js`). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
+Up to 25 single words from the title, abstract and keywords, each in singular and plural, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded, and no word is taken from their main text. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). Visits and searches are counted with [GoatCounter](https://www.goatcounter.com/help/privacy), without cookies and without storing internet addresses. It learns which page was opened, the site a visitor came from, browser, system, screen width and country, and that a search was made, but not what was entered (`tally()` in `app.js`). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
 
 ## Limits
 
@@ -110,4 +134,4 @@ This repository is the complete copy of Ronda. To change something, edit a file 
 
 ## Files
 
-`index.html` and `style.css` are the page, `cards.js` the turning journal covers, `app.js` the behaviour, `engine.js` the matching, `reader.js` reads Word and PDF files, `logo/` holds the logo. Journal covers remain the property of their owners.
+`index.html` and `style.css` are the page, `cards.js` the turning journal covers, `app.js` the behaviour, `engine.js` the matching, `reader.js` reads Word and PDF files and finds the parts of a manuscript, `logo/` holds the logo. Journal covers remain the property of their owners.

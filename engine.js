@@ -72,10 +72,25 @@ const Engine = (() => {
     "each other another using based via during after before case study analysis effect effects role new use review").split(" "));
   const profileWords = text => fold(text.replace(/<[^>]+>/g, " ")).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !SKIP.has(w) && /[a-z]{2}/.test(w))
     .map(w => w.replace(/ies$/, "y").replace(/([^sui])s$/, "$1").replace("ageing", "aging"));
-  function contentMatch(title, abstract) {
-    const n = new Map(), q = [], out = new Map();
-    for (const w of profileWords(`${title} ${title} ${title} ${abstract}`)) if (wordAt.has(w)) add(n, wordAt.get(w), 1);
-    for (const [i, c] of n) q[i] = Math.sqrt(c) * wordWeight[i];
+  /* How often the manuscript uses each word. Words of the title count several times. If the whole manuscript
+   * was uploaded, its parts are added: each counts like a text of 75 words, however long it is, so that a
+   * long discussion does not drown the title and the abstract. Methods and results are left out, because
+   * they did not improve the matches in tests. The parts are only used here in the browser: for the journals'
+   * content and the open calls, never for the questions to Europe PMC. */
+  const MORE = { keywords: 0.5, references: 0.5, introduction: 0.5, discussion: 0.5 }, PART = 150;
+  function countIn(input, split, titleTimes) {
+    const n = new Map();
+    for (const w of split(input.title)) add(n, w, titleTimes);
+    for (const w of split(input.abstract)) add(n, w, 1);
+    for (const [part, share] of Object.entries(MORE)) {
+      const words = share && input.parts && input.parts[part] ? split(input.parts[part]) : [];
+      for (const w of words) add(n, w, share * PART / Math.max(words.length, 25));
+    }
+    return n;
+  }
+  function contentMatch(input) {
+    const q = [], out = new Map();
+    for (const [w, c] of countIn(input, profileWords, 3)) if (wordAt.has(w)) q[wordAt.get(w)] = Math.sqrt(c) * wordWeight[wordAt.get(w)];
     for (const [id, flat] of profiles) {
       let s = 0;
       for (let i = 0; i < flat.length; i += 2) if (q[flat[i]]) s += q[flat[i]] * flat[i + 1];
@@ -215,14 +230,36 @@ const Engine = (() => {
   /* ---------- open calls ---------- */
   const STOP = new Set(("the and for with from that this these those are was were been have has had not but can may will would could " +
     "should into onto over under between among within without across about their there where when which who what how why also such than then " +
-    "them they our your more most many much some any all both each other another new novel recent research study studies include using used use " +
+    "them they our your more most many much some any all both each other another new novel recent research study studies include including using used use " +
     "based approach role results methods conclusions background objective findings suggest after before further event events type types change changes health human disease diseases outcome outcomes factor factors associated association associations analysis data long term short challenge challenges impact impacts level levels").split(" "));
-  function tokens(text) {
-    return fold(text).replace(/ageing/g, "aging").split(/[^a-z-]+/).map(w => w.replace(/^-+|-+$/g, ""))
-      .filter(w => w.length > 3 && !STOP.has(w))
-      .map(w => w.replace(/ies$/, "y").replace(/([^sui])s$/, "$1"));
+  /* Keep in step with words() in tools/update_related.py. */
+  const callTokens = text => fold((text || "").replace(/<[^>]+>/g, " ")).replace(/ageing/g, "aging").split(/[^a-z0-9]+/)
+    .filter(w => w.length > 2 && !STOP.has(w) && !topicSkip.has(w) && /[a-z]{2}/.test(w)).map(stem);
+  /* Which words belong together, such as "pace of aging" and "epigenetic clock" (data/related.json, made by
+   * tools/update_related.py). Every word is a list of numbers, and the sum of a text's words describes its subject. */
+  let related = null;
+  function setRelated(data) {
+    const raw = atob(data.vectors), size = data.size, at = new Map(data.words.split(" ").map((w, i) => [w, i])), table = new Float32Array(at.size * size);
+    for (let i = 0, k = 0; i < at.size; i++) {
+      const unit = 2 ** (raw.charCodeAt(k++) / 8 + data.least);
+      for (let j = 0; j < size; j++) table[i * size + j] = (raw.charCodeAt(k++) << 24 >> 24) * unit;
+    }
+    related = { size, at, table };
+    callWords = null;
   }
-  const SHORT_CALL = 0.88;
+  /* The subject of a text, from its words and their counts, as a list of numbers of length 1. */
+  function subject(counts, out = new Float32Array(related.size), from = 0) {
+    const { size, at, table } = related;
+    let len = 0;
+    for (const [w, n] of counts) {
+      const i = at.get(w);
+      if (i !== undefined) for (let j = 0, x = Math.log1p(n); j < size; j++) out[from + j] += x * table[i * size + j];
+    }
+    for (let j = 0; j < size; j++) len += out[from + j] ** 2;
+    if (len) for (let j = 0, x = Math.sqrt(len); j < size; j++) out[from + j] /= x;
+    return out;
+  }
+  const SHORT_CALL = 0.75, SUBJECT = 0.3, CLOSE_CALL = 0.3, LOOSE_CALL = 0.1;
   /* A call is shown until its deadline, and only while somebody has seen it open lately: within 60 days,
    * or 30 if it has no deadline. This also holds when the daily update stands still (KEEP_DAYS in tools/update_calls.py). */
   function openCalls(calls, now = new Date()) {
@@ -234,17 +271,19 @@ const Engine = (() => {
   function readCalls(calls) {
     const day = new Date().toDateString();
     if (callWords && callWords.calls === calls && callWords.day === day) return callWords;
-    const live = openCalls(calls), uses = new Map(), stems = new Map(), n = live.length;
-    const stem = w => { let s = stems.get(w); if (!s) stems.set(w, s = tokens(w)); return s; };
+    const live = openCalls(calls), uses = new Map(), stems = new Map(), n = live.length, subjects = related && new Float32Array(n * related.size);
+    const words = w => { let s = stems.get(w); if (!s) stems.set(w, s = callTokens(w)); return s; };
     live.forEach((c, i) => {
-      const add = (w, x) => {
+      const counts = new Map();
+      for (const w of callTokens(c.title)) add(counts, w, 2);
+      (c.terms || []).forEach((w, k) => { for (const s of words(w)) add(counts, s, 1.2 - k * 0.025); });
+      for (const [w, x] of counts) {
         let u = uses.get(w);
         if (!u) uses.set(w, u = { at: [], x: [] });
-        const last = u.at.length - 1;
-        if (u.at[last] === i) u.x[last] += x; else { u.at.push(i); u.x.push(x); }
-      };
-      for (const w of tokens(c.title)) add(w, 2);
-      (c.terms || []).forEach((w, k) => { for (const s of stem(w)) add(s, 1.2 - k * 0.025); });
+        u.at.push(i);
+        u.x.push(x);
+      }
+      if (related) subject(counts, subjects, i * related.size);
     });
     const idf = w => Math.log((n + 1) / ((uses.has(w) ? uses.get(w).at.length : 0) + 0.5)), lens = new Float64Array(n);
     for (const [w, u] of uses) {
@@ -254,27 +293,28 @@ const Engine = (() => {
     for (let i = 0; i < n; i++) lens[i] = Math.sqrt(lens[i]) || 1;
     // Some calls are known by their title only. Without a minimum length two shared words would lift them above calls described in full.
     const full = [...lens].filter((x, i) => (live[i].terms || []).length >= 20).sort((a, b) => a - b), least = SHORT_CALL * (full[full.length >> 1] || 0);
-    return callWords = { calls, day, live, uses, idf, lens, least };
+    return callWords = { calls, day, live, uses, idf, lens, least, subjects };
   }
-  /* Open calls that share enough words with the manuscript, best first. */
-  function matchCalls(calls, title, abstract) {
-    const { live, uses, idf, lens, least } = readCalls(calls), q = new Map(), hits = new Map();
-    for (const w of tokens(title)) q.set(w, (q.get(w) || 0) + 2);
-    for (const w of tokens(abstract)) q.set(w, (q.get(w) || 0) + 1);
+  /* Open calls, best first. 70% of the match are shared words, where rare words count more, and 30% a related
+   * subject. Every call with something in common is returned: people can often adapt a paper to a call.
+   * "close" marks the ones that fit without that. */
+  function matchCalls(calls, input) {
+    const { live, uses, idf, lens, least, subjects } = readCalls(calls), counts = countIn(input, callTokens, 4), n = live.length;
+    const score = new Float64Array(n), shared = Array.from({ length: n }, () => []), out = [];
     let size = 0;
-    for (const [w, count] of q) {
+    for (const [w, count] of counts) {
       const u = uses.get(w);
       if (!u) continue;
       const x = Math.log1p(count) * idf(w);
       size += x * x;
-      u.at.forEach((i, k) => push(hits, i, [x * u.x[k], w]));
+      u.at.forEach((i, k) => { score[i] += x * u.x[k]; shared[i].push([x * u.x[k], w]); });
     }
-    const out = [];
-    for (const [i, shared] of hits) {
-      // One shared word is not a match. Two are only if both stand in the title of the call.
-      if (shared.length < 2 || shared.length === 2 && (t => !shared.every(s => t.includes(s[1])))(tokens(live[i].title))) continue;
-      const match = shared.reduce((s, h) => s + h[0], 0) / (Math.max(lens[i], least) * (Math.sqrt(size) || 1));
-      out.push({ ...live[i], match, shared: shared.sort((a, b) => b[0] - a[0]).slice(0, 4).map(s => s[1]) });
+    const mine = related && subject(counts);
+    for (let i = 0; i < n; i++) {
+      let near = 0;
+      if (mine) for (let j = 0, at = i * related.size; j < related.size; j++) near += mine[j] * subjects[at + j];
+      const match = (1 - SUBJECT) * score[i] / (Math.max(lens[i], least) * (Math.sqrt(size) || 1)) + SUBJECT * Math.max(0, near);
+      if (match > LOOSE_CALL) out.push({ ...live[i], match, close: match >= CLOSE_CALL && shared[i].length > 1, shared: shared[i].sort((a, b) => b[0] - a[0]).slice(0, 5).map(s => s[1]) });
     }
     return out.sort((a, b) => b.match - a.match);
   }
@@ -299,11 +339,7 @@ const Engine = (() => {
   /* Keep in step with words() in tools/update_topics.py. */
   const topicWords = text => fold((text || "").replace(/<[^>]+>/g, " ")).replace(/ageing/g, "aging").split(/[^a-z0-9]+/)
     .filter(w => w.length > 2 && !topicSkip.has(w) && /[a-z]{2}/.test(w));
-  const countWords = (title, abstract) => {
-    const n = new Map();
-    for (const w of [...topicWords(title), ...topicWords(title), ...topicWords(abstract)]) add(n, stem(w), 1);
-    return n;
-  };
+  const countWords = (title, abstract) => countIn({ title, abstract }, text => topicWords(text).map(stem), 2);
   /* Each word comes with its singular and plural, because Europe PMC tells them apart. */
   function tellingWords(title, abstract) {
     const forms = new Map();
@@ -347,9 +383,9 @@ const Engine = (() => {
 
   async function search(input, { signal, onStep = () => {} } = {}) {
     const own = norm(input.title).slice(0, 70), words = tellingWords(input.title, input.abstract);
-    const content = contentMatch(input.title, input.abstract);
+    const content = contentMatch(input);
     if (words.length < 3 || !content.size) throw new ApiError("input", "This text is too short for a search. Please add the abstract.");
-    onStep("content", "done", `${journals.size.toLocaleString("en-US")} journals compared by what they publish`);
+    onStep("content", "done", `${journals.size.toLocaleString("en-US")} journals compared ${input.parts ? "with your whole manuscript" : "by what they publish"}`);
 
     onStep("papers", "active", "Looking for papers like yours");
     const kind = input.kind === "review" ? ' AND PUB_TYPE:"Review"' : "";
@@ -376,7 +412,8 @@ const Engine = (() => {
       unlisted: [...unlisted].sort((a, b) => b[1] - a[1]).map(x => x[0]) };
   }
 
-  /* Pure function: re-run whenever the slider, the filters or the authors change. */
+  /* Pure function: re-run whenever the slider, the filters or the authors change. "rows" are the suggestions,
+   * "rest" are the journals that match too weakly, so that a search for a journal can still show its match. */
   function rank(state, { aim = 0.65, minImpact = 0, calls = [] } = {}) {
     const callsBy = new Map(), group = new Map(), groupBy = new Map();
     for (const c of calls) for (const n of c.journals || []) push(callsBy, nameKey(n), c);
@@ -390,32 +427,45 @@ const Engine = (() => {
     const f = { group: scale(group, Math.log1p), cited: scale(state.cited, Math.sqrt) };
     const papers = W.papers * state.trust, max = papers + W.content + (group.size ? W.group : 0) + (state.cited.size ? W.cited : 0);
     let rows = [];
-    for (const id of new Set([...state.match.keys(), ...state.content.keys(), ...group.keys(), ...state.cited.keys()])) {
-      const j = journals.get(id);
-      if (!j || (state.input.kind !== "review" && REVIEW_ONLY.test(j.name))) continue;      // some journals take reviews only
-      const content = state.content.get(id) || 0;
-      if (content < CLOSE && !state.papersBy.has(id) && !groupBy.has(id) && !state.cited.has(id)) continue;      // nothing to show as a reason
+    for (const [id, j] of journals) {
+      const content = state.content.get(id) || 0, reviews = state.input.kind !== "review" && REVIEW_ONLY.test(j.name);      // some journals take reviews only
+      const reason = content >= CLOSE || state.papersBy.has(id) || groupBy.has(id) || state.cited.has(id);
       const fit = papers * (state.match.get(id) || 0) + W.content * content + W.group * (f.group.get(id) || 0) + W.cited * (f.cited.get(id) || 0);
       const open = (callsBy.get(nameKey(j.name)) || []).sort((a, b) => b.match - a.match);
       rows.push({
-        id, name: j.name, publisher: j.publisher, impact: j.impact, fit: fit / max, close: content >= CLOSE,
-        score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length ? W.call * Math.min(1, open[0].match * 3) : 0),
+        id, name: j.name, publisher: j.publisher, impact: j.impact, fit: fit / max, close: content >= CLOSE, reviews, reason,
+        score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
         similar: state.papersBy.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
         recent: recent.get(id) || [], topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
       });
     }
-    const best = Math.max(...rows.map(r => r.fit), 0.0001);
-    for (const r of rows) r.relative = r.fit / best;
-    rows = rows.filter(r => r.relative >= 0.2);
+    const best = rows.reduce((b, r) => r.reason && !r.reviews && r.fit > b ? r.fit : b, 0.0001), rest = [];
+    for (const r of rows) r.relative = Math.min(1, r.fit / best);
+    rows = rows.filter(r => r.reason && !r.reviews && r.relative >= 0.2 || !rest.push(r));
     // "Typical" impact: the fit-weighted middle of the best matching journals.
     const byFit = [...rows].sort((a, b) => b.fit - a.fit).slice(0, 25).sort((a, b) => a.impact - b.impact);
     const half = byFit.reduce((s, r) => s + r.fit, 0) / 2;
     let run = 0, typical = byFit.length ? byFit[byFit.length - 1].impact : 0;
     for (const r of byFit) { run += r.fit; if (run >= half) { typical = r.impact; break; } }
     for (const r of rows) r.tier = r.impact >= typical * 1.35 ? "ambitious" : r.impact <= typical * 0.75 ? "safe" : "realistic";
-    rows = rows.filter(r => r.impact >= minImpact).sort((a, b) => b.score - a.score);
-    return { rows, typical };
+    rows = rows.filter(r => r.impact >= minImpact || !rest.push(r)).sort((a, b) => b.score - a.score);
+    return { rows, rest, typical };
   }
 
-  return { search, rank, matchCalls, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
+  /* Journals whose name fits what was typed: "nature comm", "nat commun" or "pnas", best first. */
+  function findJournals(text) {
+    const q = fold(text).split(/[^a-z0-9]+/).filter(w => w && !/^(the|of|and|for|in|on)$/.test(w)), whole = nameKey(text), found = [];
+    if (!q.length) return [];
+    for (const j of journals.values()) {
+      const words = fold(j.name).split(/[^a-z0-9]+/).filter(w => w && !/^(the|of|and|for|in|on)$/.test(w)), key = nameKey(j.name);
+      let at = -1;
+      const inOrder = q.every(w => (at = words.findIndex((x, i) => i > at && x.startsWith(w))) >= 0), first = words.map(w => w[0]).join("");
+      const points = key === whole ? 6 : key.startsWith(whole) ? 5 : q.length === 1 && q[0].length > 2 && first === q[0] ? 4 : q.length === 1 && q[0].length > 3 && first.startsWith(q[0]) ? 3
+        : inOrder ? 2 : q.every(w => words.some(x => x.startsWith(w))) ? 1 : 0;
+      if (points) found.push({ j, points: points + 1 / (2 + words.length) });
+    }
+    return found.sort((a, b) => b.points - a.points || b.j.impact - a.j.impact).map(x => x.j);
+  }
+
+  return { search, rank, matchCalls, findJournals, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();

@@ -32,7 +32,7 @@
   const webSearch = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
   const niceDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-  let state = null, run = null, matched = [], view = "all", limit = 10, aim = 65, minImpact = 0;
+  let state = null, run = null, matched = [], everyCall = [], view = "all", wanted = "", limit = 10, aim = 65, minImpact = 0;
   let callData = { calls: [], status: {} };
   const callsReady = fetch("data/calls.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     // Calls confirmed on the day their publisher was last read carry no date of their own.
@@ -48,6 +48,7 @@
   const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
   const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
   tableReady.catch(() => { /* reported when a search starts */ });
+  const relatedReady = load("data/related.json").then(Engine.setRelated).catch(() => { /* open calls are then matched by shared words only */ });
   const recentReady = load("data/recent.json").then(Engine.setRecent).catch(() => { /* the topics of all years are shown instead */ });
   const about = x => x >= 20 ? "20+" : x >= 10 ? String(Math.round(x)) : x.toFixed(1);
 
@@ -80,6 +81,16 @@
     store(sessionStorage, "jf-form", Object.fromEntries(FIELDS.map(f => [f, $(f).value])));
     $("clear").hidden = !FIELDS.some(f => f !== "kind" && $(f).value);
   };
+  /* The whole manuscript, if one was uploaded. It stays in this tab, like the rest of the form. */
+  let paper = store(sessionStorage, "jf-paper");
+  function setPaper(p) {
+    paper = p;
+    store(sessionStorage, "jf-paper", p);
+    $("whole").hidden = !p;
+    if (p) $("wholeName").textContent = `Use the whole manuscript, not only title and abstract (${p.name}, ${p.words.toLocaleString("en-US")} words)`;
+    $("useWhole").checked = !!p;
+  }
+  setPaper(paper);
   remember();
   $("form").addEventListener("input", remember);
   for (const b of document.querySelectorAll("button.add[aria-controls]")) b.addEventListener("click", () => {
@@ -94,6 +105,7 @@
   $("clear").addEventListener("click", () => {
     if (run) run.abort();
     for (const f of FIELDS) if (f !== "kind") $(f).value = "";
+    setPaper(null);
     for (const id of ["f-authors", "f-refs", "f-more"]) openField(id, false);
     remember();
     state = null;
@@ -107,6 +119,7 @@
     $("title").value = EXAMPLE;
     $("abstract").value = "Growing up in a disadvantaged neighborhood is linked to poorer health decades later, but the biological pathways are unclear. We examined whether childhood neighborhood conditions are associated with DNA methylation measures of biological aging in midlife. Using a population-based longitudinal cohort, we linked childhood addresses to census data and measured epigenetic clocks in blood. Participants from more disadvantaged neighborhoods showed a faster pace of aging, and this difference was only partly explained by family socioeconomic status, smoking and body mass index. Social inequality in early life may leave a lasting molecular signature that contributes to health disparities in later life.";
     $("authors").value = "";
+    setPaper(null);
     remember();
     $("go").focus();
   });
@@ -114,11 +127,13 @@
   async function useFile(file) {
     if (!file) return;
     note(`Reading ${file.name}.`);
+    setPaper(null);
     try {
       const m = await Reader.read(file);
       const got = [];
       for (const f of ["title", "abstract", "authors"]) if (m[f]) { $(f).value = m[f]; got.push(f); }
       if (m.dois.length) { $("refs").value = m.dois.join("\n"); got.push(plural(m.dois.length, "cited DOI")); }
+      if (m.whole) setPaper({ name: file.name, ...m.whole });
       note(got.length ? `Found in ${file.name}: ${got.join(", ")}. Please check the text before you search.`
         : `No title or abstract was recognised in ${file.name}. Please paste them above.`);
       showFilled();
@@ -170,7 +185,8 @@
     const extra = $("data").value.trim();
     const input = {
       title, abstract: extra ? `${extra}. ${abstract}` : abstract, kind: $("kind").value,
-      authors: Engine.parseAuthors($("authors").value), dois: Reader.cleanDois($("refs").value)
+      authors: Engine.parseAuthors($("authors").value), dois: Reader.cleanDois($("refs").value),
+      parts: paper && $("useWhole").checked ? paper.parts : null
     };
     $("results").hidden = true;
     $("steps").replaceChildren();
@@ -182,10 +198,12 @@
     try {
       await callsReady;
       await tableReady.catch(() => { throw new Engine.ApiError("network", "The journal table could not be loaded. Please reload the page."); });
-      await recentReady;
+      await Promise.all([recentReady, relatedReady]);
       state = await Engine.search(input, { signal: mine.signal, onStep });
-      matched = Engine.matchCalls(callData.calls, title, input.abstract).filter(c => c.match >= GOOD_CALL);
+      everyCall = Engine.matchCalls(callData.calls, input);
+      matched = everyCall.filter((c, i) => c.close || i < MOST_CALLS && c.match >= LOOSE_CALL);
       view = "all";
+      wanted = "";
       limit = 10;
       body.add("found");
       build();
@@ -208,7 +226,7 @@
   });
 
   /* ---------- results ---------- */
-  const GOOD_CALL = 0.16;   // calls below this similarity are not shown
+  const MOST_CALLS = 60, LOOSE_CALL = 0.15;   // loosely related calls are listed too, because a paper can often be adapted to a call
   const TIERS = {
     ambitious: ["Ambitious", () => "Higher impact than most journals that publish work like yours."],
     realistic: ["Realistic", typical => `Typical impact for work like yours, here about ${typical.toFixed(1)}.`],
@@ -224,7 +242,8 @@
       el("div.head", null,
         el("div", null, el("h2", null, "Journals for your paper"), el("p.sum", null, `${steps.get("content")}. ${steps.get("papers")}.${state.missing ? " Try again in a minute for a complete list." : ""}`)),
         el("div.aim", null, el("span", null, "Best fit"), slider, el("span", null, "Aim high"))),
-      group(), el("div.tabs", { id: "tabs", role: "group", "aria-label": "Show" }), el("div", { id: "list" }),
+      group(), el("div.tabs", { id: "tabs", role: "group", "aria-label": "Show" }),
+      el("input.find", { type: "search", id: "find", autocomplete: "off", spellcheck: "false", oninput: e => { wanted = e.target.value.trim(); limit = 10; draw(); } }), el("div", { id: "list" }),
       el("div.tools", null,
         el("button.text", { type: "button", onclick: copy }, "Copy list"),
         el("button.text", { type: "button", onclick: csv }, "Download as spreadsheet"),
@@ -246,37 +265,78 @@
       none.length ? el("span", null, `No papers clearly by ${none.join(", ")}. Listing more coauthors helps.`) : null);
   }
 
+  function show(id) {
+    if ((view === "calls") !== (id === "calls")) $("find").value = wanted = "";
+    view = id;
+    limit = 10;
+    draw();
+  }
   function draw() {
-    const { rows, typical } = current();
-    const tab = (id, name, n) => el("button", { type: "button", "aria-pressed": String(view === id), onclick: () => { view = id; limit = 10; draw(); } }, n === undefined ? name : `${name} ${n}`);
+    const { rows, rest, typical } = current();
+    const tab = (id, name, n) => el("button", { type: "button", "aria-pressed": String(view === id), onclick: () => show(id) }, n === undefined ? name : `${name} ${n}`);
     $("tabs").replaceChildren(tab("all", "All"), ...Object.entries(TIERS).map(([id, t]) => tab(id, t[0], rows.filter(r => r.tier === id).length)), tab("calls", "Open calls", matched.length));
+    const hint = view === "calls" ? "Search all open calls by topic or journal" : "Find a journal, such as Nature Communications, and see its place";
+    $("find").placeholder = hint;
+    $("find").setAttribute("aria-label", hint);
     if (view === "calls") return drawCalls();
+    if (wanted.length > 1) return drawFound(rows, rest);
     const all = view === "all" ? rows : rows.filter(r => r.tier === view), some = all.slice(0, limit);
     $("list").replaceChildren(
       view === "all" ? bestCalls() : el("p.tip", null, TIERS[view][1](typical)),
-      some.length ? el("div.list", null, some.map(card)) : el("p.tip", null, "No journal here with the current settings."),
+      some.length ? el("div.list", null, some.map((r, i) => card(r, i))) : el("p.tip", null, "No journal here with the current settings."),
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${all.length - some.length})`) : "",
       view === "all" && state.unlisted.length ? el("p.tip", { style: "margin-top:20px" }, `Also published papers like yours, but Ronda has no details on them yet: ${state.unlisted.slice(0, 6).join(", ")}.`) : "");
   }
   const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : c.soon ? "closing soon" : "no deadline given";
   const source = c => c.manual && !c.confirmed ? "Found by web search, not yet confirmed on the publisher's page."
     : c.via ? `Listed by ${c.via} on ${niceDate(c.checked)}.` : `Confirmed open on ${niceDate(c.checked)}.`;
+  const BROAD = /^(nature|science|cell|nature communications|science advances|scientific reports|plos one|proceedings of the national academy of sciences.*|pnas nexus|national science review|the innovation|iscience|heliyon|peerj|advanced science|royal society open science|communications (biology|medicine)|nature (human behaviour|medicine)|elife|bmj open|cureus|medicine)$/i;
+  /* The place of the journals that were searched for, with the current slider, also when they match too weakly to be suggested. */
+  function drawFound(rows, rest) {
+    const place = new Map(rows.map((r, i) => [r.id, i])), weak = new Map(rest.map(r => [r.id, r])), byFit = [...rows].sort((a, b) => b.fit - a.fit);
+    const found = Engine.findJournals(wanted), some = found.slice(0, limit), n = rows.length.toLocaleString("en-US");
+    const one = j => {
+      const i = place.get(j.id), r = i === undefined ? weak.get(j.id) : rows[i];
+      if (i !== undefined) return card(r, i, `Place ${i + 1} of ${n}. Without impact, it would be at place ${byFit.indexOf(r) + 1}.`, some.length === 1);
+      return card(r, null, r.reviews ? "Not in your list, because it publishes reviews only." : r.reason && r.relative >= 0.2 ? "Not in your list, because its impact is below your minimum."
+        : `Not among the ${n} suggested journals. ${r.similar.length ? "Little" : "None"} of the work closest to yours appeared there, and its usual topics are different.${BROAD.test(r.name) ? " It publishes in many fields, so a low match says less than for other journals." : ""}`, some.length === 1);
+    };
+    const other = state.unlisted.filter(x => Engine.nameKey(x).includes(Engine.nameKey(wanted)));
+    $("list").replaceChildren(
+      some.length ? el("div.list", null, some.map(one)) : "",
+      found.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${found.length - some.length})`) : "",
+      some.length ? "" : el("p.tip", null, other.length ? `${other[0]} published papers like yours, but Ronda has no details on it yet.`
+        : `No journal called \u201c${wanted}\u201d among the ${Engine.journals.size.toLocaleString("en-US")} journals Ronda knows. Try fewer letters or the full name.`));
+  }
+
+  const where = (c, most) => `${c.journals.slice(0, most).join(", ")}${c.journals.length > most ? " and others" : ""}, ${deadline(c)}`;
   /* The best matching calls stand above the journals, also when their journal is further down or not on the list. */
   function bestCalls() {
-    if (!callData.calls.length) return "";
-    if (!matched.length) return el("p.tip", null, "No open call on file closely matches this paper.");
-    return el("section.open", null, el("h3", null, "Open calls that may fit"),
-      matched.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, `${c.journals.slice(0, 2).join(", ")}${c.journals.length > 2 ? " and others" : ""}, ${deadline(c)}`))),
-      matched.length > 3 ? el("button.text", { type: "button", onclick: () => { view = "calls"; limit = 10; draw(); } }, `All ${matched.length} open calls`) : null);
+    if (!matched.length) return "";
+    const near = matched.filter(c => c.close).length;
+    return el("section.open", null, el("h3", null, near ? "Open calls that may fit" : "Open calls on related topics"),
+      matched.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, where(c, 2)))),
+      el("button.text", { type: "button", onclick: () => show("calls") }, matched.length > 3 ? `All ${matched.length} open calls, close and loosely related` : "Search all open calls"));
   }
+  const callItem = c => el("li", null, link(c.title, c.url), el("small", null, where(c, 3)),
+    c.shared && c.shared.length ? el("small", null, `In common with your paper: ${c.shared.join(", ")}`) : null, el("small", null, source(c)));
   function drawCalls() {
-    const some = matched.slice(0, limit);
+    let calls = matched, tip = "Special issues now accepting papers. Confirm the deadline on the journal's page.";
+    if (wanted.length > 1) {
+      // Every open call can be found here, the ones closest to the paper first.
+      const words = wanted.toLowerCase().split(/\s+/), rank = new Map(everyCall.map((c, i) => [c.id, i]));
+      const text = c => ` ${[c.title, ...c.journals, ...(c.terms || [])].join(" ").toLowerCase().replace(/ageing/g, "aging").replace(/[^\p{L}\p{N}]+/gu, " ")}`;
+      const at = c => rank.has(c.id) ? rank.get(c.id) : 1e6;
+      calls = callData.calls.filter(c => { const t = text(c); return words.every(w => t.includes(" " + w.replace("ageing", "aging"))); }).sort((a, b) => at(a) - at(b)).map(c => rank.has(c.id) ? everyCall[rank.get(c.id)] : c);
+      tip = `${plural(calls.length, "open call")} with \u201c${wanted}\u201d. The ones closest to your paper come first.`;
+    }
+    const some = calls.slice(0, limit), close = some.filter(c => c.close), loose = some.filter(c => !c.close), list = l => el("ul.calls", null, l.map(callItem));
     $("list").replaceChildren(
-      el("p.tip", null, matched.length ? "Special issues now accepting papers. Confirm the deadline on the journal's page." : "No open call on file closely matches this paper. Use \u201cSearch open calls\u201d under a journal to check for others."),
-      el("ul.calls", null, some.map(c => el("li", null, link(c.title, c.url),
-        el("small", null, `${c.journals.slice(0, 3).join(", ")}${c.journals.length > 3 ? " and others" : ""}, ${deadline(c)}`),
-        el("small", null, source(c))))),
-      matched.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; drawCalls(); } }, `Show more (${matched.length - some.length})`) : "");
+      el("p.tip", null, calls.length || wanted ? tip : "No open call on file has much in common with this paper."),
+      ...(wanted.length > 1 ? [list(some)] : [
+        close.length ? el("h3.part", null, "Close to your paper") : "", close.length ? list(close) : "",
+        loose.length ? el("h3.part", null, "Loosely related") : "", loose.length ? el("p.tip", null, "Your paper may fit after some reframing.") : "", loose.length ? list(loose) : ""]),
+      calls.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 20; drawCalls(); } }, `Show more (${(calls.length - some.length).toLocaleString("en-US")})`) : "");
   }
 
   function reasons(r) {
@@ -291,15 +351,17 @@
     return out;
   }
   const sentence = s => s ? s[0].toUpperCase() + s.slice(1) + "." : "";
-  function card(r, i) {
+  /* "place" is shown when a journal was searched for. Without a number i it is not among the suggestions. */
+  function card(r, i, place, open) {
     const paper = (p, tail) => el("li", null, link(p.title || "Untitled", p.url), ` (${tail})`), match = Math.round(r.relative * 100);
-    return el("article", null, el("div.no", null, String(i + 1)),
+    return el("article", null, el("div.no", null, i === null ? "" : String(i + 1)),
       el("div", null,
         el("h3", null, r.name),
         el("small", null, [r.publisher, r.doaj ? "open access" : "", r.apc ? `fee up to $${r.apc.toLocaleString("en-US")}` : ""].filter(Boolean).join(", ")),
+        place ? el("p.place", null, place) : null,
         el("p.why", null, sentence(reasons(r).join("; "))),
-        r.calls.slice(0, 2).map(c => link(`Open call: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
-        el("details", null, el("summary", null, "Details"),
+        r.calls.slice(0, 2).map(c => link(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
+        el("details", { open },  el("summary", null, "Details"),
           r.similar.length ? [el("h4", null, "Papers like yours"), el("ul", null, r.similar.slice(0, 5).map(p => paper(p, p.year)))] : null,
           r.group.length ? [el("h4", null, "From your group"), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
           r.recent.length ? [el("h4", null, "What it publishes most recently"), el("div", null, r.recent.join(", "))]
@@ -316,7 +378,7 @@
   const listed = () => { const { rows } = current(); return (TIERS[view] ? rows.filter(r => r.tier === view) : rows).slice(0, Math.max(limit, 25)); };
   async function copy(e) {
     const b = e.target;
-    const text = listed().map((r, i) => `${i + 1}. ${r.name} (impact ${about(r.impact)}, ${r.tier}): ${reasons(r).join("; ")}${r.calls[0] ? `; open call: ${r.calls[0].title}` : ""}`).join("\n");
+    const text = listed().map((r, i) => `${i + 1}. ${r.name} (impact ${about(r.impact)}, ${r.tier}): ${reasons(r).join("; ")}${r.calls[0] ? `; ${r.calls[0].close ? "" : "loosely related "}open call: ${r.calls[0].title}` : ""}`).join("\n");
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Copying is blocked in this browser"; }
     setTimeout(() => { b.textContent = "Copy list"; }, 2000);
   }

@@ -12,6 +12,14 @@ const Reader = (() => {
   const cleanDois = text => [...new Set((text.match(DOI) || [])
     .map(d => d.replace(/[).\]]+$/, "").toLowerCase()))];
 
+  /* Titles of the cited papers, from the hidden codes of Zotero, Mendeley and EndNote. */
+  function citedTitles(codes) {
+    const out = new Set();
+    for (const m of codes.matchAll(/"title":"((?:[^"\\]|\\.)*)"/g)) { try { out.add(JSON.parse(`"${m[1]}"`)); } catch { /* damaged code */ } }
+    for (const m of codes.matchAll(/<title>(.*?)<\/title>/g)) out.add(m[1]);
+    return [...out].map(t => t.replace(/<[^>]+>/g, "")).filter(t => t.length > 15);
+  }
+
   /* A .docx file is a zip archive. Unpack one entry with the browser's own decompressor. */
   async function unzip(buffer, wanted) {
     const v = new DataView(buffer), n = buffer.byteLength;
@@ -54,7 +62,7 @@ const Reader = (() => {
     }
     // Zotero and Mendeley keep each citation's details, DOI included, in hidden field codes.
     const codes = [...xml.getElementsByTagNameNS(W, "instrText")].map(x => x.textContent).join("");
-    return { lines, dois: cleanDois(codes + " " + lines.map(l => l.text).join(" ")) };
+    return { lines, dois: cleanDois(codes + " " + lines.map(l => l.text).join(" ")), cited: citedTitles(codes) };
   }
 
   function loadPdfJs() {
@@ -79,6 +87,7 @@ const Reader = (() => {
       let cur = "", y = null, size = 0;
       const push = () => { const t = cur.replace(/\s+/g, " ").trim(); if (t) lines.push({ text: t, size, page: i }); cur = ""; size = 0; };
       for (const it of items) {
+        if (Math.abs(it.transform[1]) > Math.abs(it.transform[0])) continue; // text along the edge of the page
         const ny = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 0;
         if (y !== null && Math.abs(ny - y) > Math.max(3, h * 0.6)) push();
         if (h && size && h < size * 0.75 && /^[\d,*†‡ ]+$/.test(it.str)) continue; // superscript numbers
@@ -93,23 +102,65 @@ const Reader = (() => {
 
   const HEAD = /^(\d+\.?\s*)?(abstract|summary)\s*[:.]?\s*/i;
   const STOP = /^(\d+\.?\s*)?(key ?words?|introduction|main text|main|significance( statement)?|highlights|abbreviations|graphical abstract|plain language summary|statement of significance)\b\s*[:.]?/i;
-  const NOISE = /^(title( page)?|running (head|title)|short title|manuscript|article|research article|original (article|research)|word count|corresponding author|draft|version|page \d+|\d+)\b/i;
+  const NOISE = /^(title( page)?|running (head|title)|short title|manuscript|article|research article|original (article|research)|word count|corresponding author|draft|version|(last )?(updated|modified|edited|saved|revised)|date|(target )?journals?|submi(tted|ssion)|preprint|page \d+|\d+)\b/i;
   const PLACE = /universit|department|institut|school of|college|hospital|center for|centre for|@|affiliation|correspond|https?:|orcid/i;
 
   /* A line of names: every word is capitalised, an initial, or a particle such as "van". */
+  const SURNAME_FIRST = /((?:(?:de|van|von|der|den|del|la|le|da|di|dos|el|al|bin|ter|ten)\s+)*\p{Lu}[\p{L}'\u2019-]+(?:\s\p{Lu}[\p{L}'\u2019-]+)?),\s*((?:\p{Lu}\.[\s-]?)+)/gu;
   function nameList(s) {
     if (PLACE.test(s)) return [];
-    const names = Engine.parseAuthors(s.replace(/^authors?\s*:\s*/i, ""));
+    s = s.replace(/^authors?\s*:\s*/i, "");
+    const turned = [...s.matchAll(SURNAME_FIRST)];      // "Schuurmans, I.K., Willems, Y.E."
+    if (turned.length > 1 && turned.reduce((n, m) => n + m[0].length, 0) > 0.6 * s.length) return turned.map(m => `${m[2].replace(/\s/g, "")} ${m[1]}`);
+    const names = Engine.parseAuthors(s);
     const ok = n => n.split(" ").length <= 5 && n.split(" ").every(w => /^(\p{Lu}|(de|van|von|der|den|del|la|le|da|di|dos|el|al|bin|ter|ten)$)/u.test(w));
     return names.length && names.every(ok) ? names : [];
   }
 
-  function interpret({ lines, dois, isPdf }) {
+  /* ---------- the parts of a manuscript ----------
+   * The introduction, the discussion, the keywords and the titles of the cited papers say what a paper is
+   * about. Methods and results are left out: their words are shared by papers on very different subjects. */
+  const SECTIONS = [
+    ["discussion", /^(general |overall |results? (and|&) )?(discussions?|conclusions?|concluding remarks|interpretation|summary and conclusions?|limitations|implications|strengths and limitations)\b/i],
+    ["introduction", /^(introduction|background|main text|main$|rationale)\b/i],
+    ["", /^((the )?present study|(online |star\*? |patients?,? |subjects?,? |materials?,? |participants?,? |data,? |experimental )*(and |& )?(methods?|materials?|procedures?|methodology|measures?)|participants|(study )?(design|population|sample|setting)|statistical analys[ie]s|data (sources?|analys[ie]s|collection)|results?|findings|experimental (design|section))\b/i],
+    ["references", /^(references?( list)?|bibliography|literature( cited)?|works cited|reference list)\s*[:.]?$/i],
+    ["", /^(acknowledge?ments?|funding|financial support|(authors?.{0,3} )?contributions?|(conflicts?|declarations?|competing|disclosures?|statements?)\b.*|(data|code)\b.*(availability|sharing)|availability of|ethic\w*|consent|supplement\w*|supporting information|appendi(x|ces)|abbreviations|orcid|(tables?|figures?)( legends?| captions?| \d+)?|(figure|table) \d+.*)/i]
+  ];
+  const isHeading = l => l.text.length < 90 && !/[,;]$/.test(l.text) && l.text.split(" ").length <= 12;
+  /* A list of references also holds names, journals and numbers. Keep what reads like a title: at least four longer words, with small words such as "of" or "in" among them. */
+  const likeTitles = text => text.split(/[.?!]\s+|\n/).filter(x => (x.match(/\p{L}{4,}/gu) || []).length >= 4 && /\s(of|in|the|and|for|with|on|an?|to|by|from|among|between|as|is)\s/.test(x) && (x.match(/,/g) || []).length < 5).join(". ");
+  function partsOf(lines, from, isPdf, cited) {
+    const got = { keywords: "", references: "", introduction: "", discussion: "" };
+    let part = "introduction", words = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const text = lines[i].text, key = /^key ?words?( and phrases)?\s*[:.\u2013-]?\s*/i.exec(text);
+      if (key && !got.keywords && i < from + 40) {
+        const next = (lines[i + 1] || { text: "" }).text;
+        got.keywords = text.slice(key[0].length) || (/[,;]/.test(next) && next.length < 400 ? next : "");
+        continue;
+      }
+      if (i < from) continue;
+      if (isPdf && /^[\d\s]+$/.test(text)) continue;
+      if (isHeading(lines[i])) {
+        const name = text.replace(/^(\d+(\.\d+)*\.?|[ivx]+\.)\s+/i, ""), known = SECTIONS.find(x => x[1].test(name));
+        // Inside a paragraph of a PDF, a short line can start with "results" by chance. A heading starts with a capital letter and has no full stop.
+        if (known && /^[A-Z\u00c0-\u00de]/.test(name) && !/[a-z]\.$/.test(name) && (!isPdf || name.split(" ").length <= 5)) { if (part !== "references" || known[0] !== "") part = known[0]; else part = ""; continue; }
+      }
+      words += part === "references" ? 0 : text.split(" ").length;
+      if (part) got[part] += text + (part === "references" && !isPdf ? "\n" : " ");
+    }
+    for (const k of ["introduction", "discussion", "references"]) got[k] = isPdf ? got[k].replace(/(\w)- (?=[a-z])/g, "$1") : got[k];
+    got.references = cited && cited.length >= 5 ? cited.join(". ") : likeTitles(got.references);
+    return words + got.introduction.length / 6 > 400 ? { parts: got, words } : null;
+  }
+
+  function interpret({ lines, dois, isPdf, cited }) {
     const out = { title: "", authors: "", abstract: "", dois };
     const a = lines.findIndex(l => HEAD.test(l.text) && (l.text.length < 30 || /^\S+\s*[:.]/.test(l.text) || isPdf && /^abstract/i.test(l.text)));
     const front = lines.slice(0, a < 0 ? 15 : Math.min(a, 40)).filter(l => !isPdf || l.page <= 2);
 
-    let t = front.findIndex(l => /^title$/i.test(l.style || ""));
+    let t = front.findIndex(l => /^title$/i.test(l.style || "") || /^title\s*:\s*\S.{10}/i.test(l.text));
     if (t < 0 && isPdf && front.length) {
       const big = Math.max(...front.filter(l => l.text.length > 8).map(l => l.size));
       t = front.findIndex(l => l.size >= big * 0.98 && l.text.length > 8);
@@ -134,16 +185,19 @@ const Reader = (() => {
         break;
       }
     }
+    let end = a < 0 ? next : a + 1;      // the first line after the abstract
     if (a >= 0) {
       const parts = [lines[a].text.replace(HEAD, "")];
       for (let i = a + 1; i < lines.length && parts.join(" ").length < 3500; i++) {
-        if (STOP.test(lines[i].text) && (lines[i].text.length < 45 || /^key ?words?/i.test(lines[i].text))) break;
+        // Some abstracts have their own part called "Introduction", so the first lines never end the abstract.
+        if (STOP.test(lines[i].text) && (parts.join(" ").length > 200 || !/introduction/i.test(lines[i].text)) && (lines[i].text.length < 45 || /^key ?words?/i.test(lines[i].text))) break;
+        end = i + 1;
         if (isPdf && /^\d+$/.test(lines[i].text)) continue; // page and line numbers
         parts.push(lines[i].text);
       }
       out.abstract = parts.join(" ").replace(/(\w)- (?=[a-z])/g, isPdf ? "$1" : "$1- ").replace(/\s+/g, " ").trim();
     }
-    return out;
+    return { ...out, whole: partsOf(lines, end, isPdf, cited) };
   }
 
   async function read(file) {
@@ -156,5 +210,5 @@ const Reader = (() => {
     }
     throw new Error(ext === "doc" ? "Please save the old .doc file as .docx first." : "Please choose a Word (.docx), PDF or text file.");
   }
-  return { read, cleanDois };
+  return { read, cleanDois, interpret };
 })();

@@ -49,6 +49,7 @@ textarea{resize:none;field-sizing:content;max-height:260px;line-height:1.5}
 .field .hint{font-size:14px;margin-top:5px}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px 12px 14px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.whole{display:flex;gap:9px;align-items:baseline;border-top:1px solid var(--line);padding:12px 22px;font-size:15px;line-height:1.4;color:var(--soft);cursor:pointer}.whole[hidden]{display:none}.whole input{accent-color:var(--ink);margin:0;flex-shrink:0;position:relative;top:1px}.whole span{overflow-wrap:anywhere}
 .add{display:inline-block;font-size:15px;color:var(--soft);padding:7px 11px;border-radius:9px;cursor:pointer;line-height:1.4}
 .add:hover,.add[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .upload{position:relative}.upload input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.upload input:focus-visible+label{outline:2px solid var(--accent)}
@@ -96,6 +97,8 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px -12px}
 .tabs button{padding:7px 12px;border-radius:9px;color:var(--soft)}.tabs button:hover{color:var(--ink)}
 .tabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:400}
+input.find{font:inherit;font-size:16px;color:inherit;width:100%;background:none;border:1px solid var(--line);border-radius:11px;padding:8px 14px;margin:8px 0 14px;-webkit-appearance:none;appearance:none}.find:hover{border-color:var(--soft)}
+.place{margin:9px 0 0;font-weight:400}.place+.why{margin-top:2px}.why:empty{display:none}.part{font-size:17px;font-weight:400;margin:26px 0 0}
 .group{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:15px;color:var(--soft);margin:0 0 22px}
 .group button{border:1px solid var(--line);border-radius:20px;padding:3px 12px;color:var(--ink)}
 .group button[aria-pressed=false]{color:var(--soft);text-decoration:line-through}
@@ -129,4 +132,4 @@ footer p{margin:0 0 12px}
   .four{grid-template-columns:minmax(0,1fr);gap:24px}#how{padding-top:56px;padding-bottom:48px}
   .head{grid-template-columns:minmax(0,1fr)}.aim{grid-template-columns:auto 1fr auto}article{grid-template-columns:24px minmax(0,1fr) 72px;gap:0 10px}.tools label{margin-left:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.busy .orb{animation:none}.fan button{transition:none}}
-@media print{.stage,#how,.tools,.aim,.tabs,nav{display:none!important}}
+@media print{.stage,#how,.tools,.aim,.tabs,.find,nav{display:none!important}}
