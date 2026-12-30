@@ -110,8 +110,9 @@
     remember();
     state = null;
     note(NOTE.trim());
-    for (const x of ["steps", "error", "results"]) $(x).hidden = true;
-    document.body.classList.remove("found", "busy");
+    for (const x of ["error", "results"]) $(x).hidden = true;
+    document.body.classList.remove("found");
+    waiting(false);
     $("title").focus();
   });
   const EXAMPLE = "Neighborhood disadvantage in childhood and the pace of epigenetic aging in midlife";
@@ -155,9 +156,27 @@
     li.className = status;
     li.textContent = text;
   }
+  /* Shown from the click until the results are there. */
+  const SLOW = 8000;
+  let slow;
+  function waiting(on) {
+    clearTimeout(slow);
+    $("wait").hidden = !on;
+    $("go").disabled = on;
+    $("go").lastElementChild.textContent = on ? "Searching" : "Find journals";
+    document.body.classList.toggle("busy", on);
+    if (!on) return;
+    $("steps").replaceChildren();
+    $("waitText").textContent = "Finding journals for your paper";
+    $("waitNote").textContent = "This usually takes a few seconds.";
+    slow = setTimeout(() => { $("waitNote").textContent = "The paper database is answering slowly right now. Still searching, please keep this page open."; }, SLOW);
+    onStep("content", "active", "Comparing your paper with what each journal publishes");
+    $("wait").scrollIntoView({ block: "nearest" });
+  }
   function showError(e) {
     $("error").hidden = false;
     $("error").textContent = e.kind ? e.message : "Something went wrong. Please reload the page and try again.";
+    $("error").scrollIntoView({ block: "nearest" });
     if (!e.kind) console.error(e);
   }
 
@@ -189,13 +208,9 @@
       parts: paper && $("useWhole").checked ? paper.parts : null
     };
     $("results").hidden = true;
-    $("steps").replaceChildren();
-    $("steps").hidden = false;
-    body.remove("found");
-    body.add("busy");
-    $("go").disabled = true;
-    $("go").textContent = "Searching";
+    waiting(true);
     try {
+      await new Promise(r => setTimeout(r, 40));   // lets the browser draw the waiting state before the work starts
       await callsReady;
       await tableReady.catch(() => { throw new Engine.ApiError("network", "The journal table could not be loaded. Please reload the page."); });
       await Promise.all([recentReady, relatedReady]);
@@ -217,13 +232,10 @@
         tally("ronda-searches", "Ronda: all searches", true);
       }
     } catch (e) {
-      if (e.name !== "AbortError") showError(e);
+      if (e.name !== "AbortError") { body.remove("found"); showError(e); }
     } finally {
       if (run === mine) {
-        body.remove("busy");
-        $("steps").hidden = true;
-        $("go").disabled = false;
-        $("go").textContent = "Find journals";
+        waiting(false);
       }
     }
   });

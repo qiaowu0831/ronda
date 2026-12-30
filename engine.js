@@ -390,17 +390,17 @@ const Engine = (() => {
   const points = (p, best) => (p.like / best) ** 2 * PER_YEAR ** age(p);
   /* Europe PMC puts new papers first. Each of the last five years is therefore asked for on its own,
    * otherwise nine of ten papers would be from the last two years. */
-  async function similarPapers(words, mine, kind, signal) {
+  async function similarPapers(words, mine, kind, signal, tick) {
     const found = await Promise.all([...Array(YEARS).keys()].map(y => europePmc(pairs(words, between(y + 1, y) + kind), EACH_YEAR, signal, "core"))
-      .concat(europePmc(anyWeighted(words) + between(YEARS, 0) + kind, ANY_YEAR, signal, "core")));
+      .concat(europePmc(anyWeighted(words) + between(YEARS, 0) + kind, ANY_YEAR, signal, "core")).map(tick));
     if (!found.some(x => x)) return null;
     const papers = compare([...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine), best = Math.max(0.0001, ...papers.map(p => p.like));
     for (const p of papers) { p.best = best; p.points = points(p, best); }
     return papers.sort((a, b) => b.points - a.points);
   }
   /* Papers in journals of many fields, which get their own questions (WIDE). */
-  async function widePapers(words, mine, kind, signal) {
-    const found = await Promise.all(wide.map(list => europePmc(pairs(words, inJournals(list) + between(YEARS, 0) + kind), 100, signal, "core")));
+  async function widePapers(words, mine, kind, signal, tick) {
+    const found = await Promise.all(wide.map(list => europePmc(pairs(words, inJournals(list) + between(YEARS, 0) + kind), 100, signal, "core")).map(tick));
     return compare([...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine).filter(p => p.journal);
   }
   /* The closest papers inside single journals. They are only looked up for journals that are shown, and make the
@@ -458,9 +458,15 @@ const Engine = (() => {
     if (words.length < 3 || !content.size) throw new ApiError("input", "This text is too short for a search. Please add the abstract.");
     onStep("content", "done", `${journals.size.toLocaleString("en-US")} journals compared ${input.parts ? "with your whole manuscript" : "by what they publish"}`);
 
-    onStep("papers", "active", "Looking for papers like yours");
+    /* Every answer moves the counter, so that visitors see that something happens. */
+    const questions = YEARS + 1 + wide.length;
+    let answers = 0;
+    const count = () => onStep("papers", "active", `Looking for papers like yours, ${answers} of ${questions} searches done`);
+    const tick = question => question.then(x => { answers++; count(); return x; });
+    count();
     const kind = input.kind === "review" ? ' AND PUB_TYPE:"Review"' : "";
-    const main = similarPapers(words, mine, kind, signal), others = widePapers(words, mine, kind, signal);
+    const main = similarPapers(words, mine, kind, signal, tick), others = widePapers(words, mine, kind, signal, tick);
+    others.catch(() => {});   // a stopped search is reported by the first question
     const authors = input.authors.length ? groupPapers(input.authors, words, own, signal) : null;
     const refs = input.dois.length ? citedJournals(input.dois, signal) : null;
     if (authors) { onStep("authors", "active", "Looking for papers by you and your coauthors"); authors.catch(() => {}); }

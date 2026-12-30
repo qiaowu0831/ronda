@@ -10,7 +10,7 @@
 <link rel="icon" type="image/svg+xml" href="logo/ronda-icon.svg?v=3">
 <link rel="apple-touch-icon" href="logo/ronda-icon.png?v=3">
 <link rel="canonical" href="https://qiaowu0831.github.io/ronda/">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header>
@@ -62,11 +62,16 @@
         <button type="button" class="add" aria-expanded="false" aria-controls="f-more">More</button>
         <span class="upload"><input type="file" id="file" accept=".docx,.pdf,.txt"><label for="file" class="add">Upload manuscript</label></span>
         <button type="button" class="add" id="clear" hidden>Clear</button>
-        <button type="submit" id="go">Find journals</button>
+        <button type="submit" id="go"><svg class="ring" viewBox="50 53 54 54" aria-hidden="true"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5"/></svg><span>Find journals</span></button>
       </div>
     </form>
     <p class="note" id="fileNote" aria-live="polite">Title and abstract are enough. An uploaded manuscript only adds a little detail. Word and PDF files are read on your computer and never leave it. <button type="button" class="text" id="example">Try an example</button></p>
-    <ul id="steps" hidden></ul>
+    <div id="wait" hidden>
+      <svg class="ring" viewBox="50 53 54 54" aria-hidden="true"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5"/></svg>
+      <p id="waitText" role="status"></p>
+      <p id="waitNote" class="hint"></p>
+      <ul id="steps"></ul>
+    </div>
     <div id="error" role="alert" hidden></div>
 
     <section class="fan" id="fan" aria-label="Well-known journals. Drag, or use the arrow keys, to turn."></section>
@@ -100,10 +105,10 @@
   </div>
 </footer>
 
-<script src="engine.js?v=5"></script>
-<script src="reader.js?v=5"></script>
-<script src="cards.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="engine.js?v=6"></script>
+<script src="reader.js?v=6"></script>
+<script src="cards.js?v=6"></script>
+<script src="app.js?v=6"></script>
 <script data-goatcounter="https://qiaowu0831.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 </body>
 </html>
