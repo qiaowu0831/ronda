@@ -1,10 +1,10 @@
-name: Update open calls, journal table and covers
+name: Update open calls
 
 on:
   schedule:
-    - cron: "17 4 * * 1"   # every Monday, 04:17 UTC
-    - cron: "17 4 * * 2"   # second chance on Tuesday, because GitHub sometimes skips a start
-  workflow_dispatch:        # or start it by hand from the Actions tab
+    - cron: "17 4 * * *"    # every day, 04:17 UTC
+    - cron: "47 11 * * *"   # second start: reads only what the first one missed
+  workflow_dispatch:        # or start it by hand from the Actions tab: reads everything
 
 permissions:
   contents: write
@@ -17,30 +17,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: See if this was already done
-        id: check
-        run: |
-          last=$(head -c 60 data/calls.json | grep -o '[0-9]*-[0-9]*-[0-9]*' | head -1)
-          since=$(date -u -d '1 day ago' +%F)
-          if [ "${{ github.event_name }}" = schedule ] && [[ ! "$last" < "$since" ]]; then
-            echo "Already updated on $last."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Collect open calls
-        if: steps.check.outputs.skip != 'true'
-        run: python3 tools/update_calls.py
-      - name: Refresh the journal table
-        if: steps.check.outputs.skip != 'true'
-        run: python3 tools/update_journals.py 600
-        env:
-          OPENALEX_KEY: ${{ secrets.OPENALEX_KEY }}   # optional, set under Settings > Secrets
-      - name: Find the newest covers
-        if: steps.check.outputs.skip != 'true'
-        run: python3 tools/update_covers.py
-      - name: Save the new lists
-        if: steps.check.outputs.skip != 'true'
+        run: python3 tools/update_calls.py ${{ github.event_name == 'schedule' && '--missing' || '' }}
+      - name: Save the new list
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/calls.json data/journals.json data/covers.json
-          git diff --cached --quiet || (git commit -m "Update open calls, journal table and covers" && git push)
+          git add data/calls.json data/calls_state.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update open calls"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 10; done; exit 1
+      - name: See if something needs attention      # a message makes this step fail, and GitHub sends an e-mail
+        run: |
+          if [ "$(date -u +%u)" = 1 ] || [ "${{ github.event_name }}" != schedule ]; then python3 tools/update_calls.py --check; fi
