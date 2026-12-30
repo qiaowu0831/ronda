@@ -58,7 +58,7 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
-GitHub runs the daily, weekly and monthly updates by itself and saves the new files. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
+GitHub runs the daily, weekly and monthly updates by itself and saves the new files. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
 
 The journal table and the list of recent topics are the only parts that use OpenAlex, whose data are free to copy (CC0). They do so in the background. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
@@ -71,7 +71,7 @@ The journal table and the list of recent topics are the only parts that use Open
 | Taylor & Francis, Routledge, Cogent, Dove | all calls | every Monday |
 | Frontiers | research topics of the journals under `frontiers` | every Monday |
 | MDPI | special issues of the journals under `mdpi` (titles and deadlines only) | every Monday |
-| Springer Nature, BMC, Nature Portfolio | all open collections of the journals under `springer_nature` | every Monday |
+| Springer Nature, BMC, Nature Portfolio | all open collections of the 490 journals under `springer_nature`. Nature Reviews journals are left out, because they usually invite their authors | every Monday |
 | Cambridge University Press, JMIR Publications | calls of the journals under `cambridge` and `jmir` | every Monday |
 | [McMaster Institute for Research on Aging](https://mira.mcmaster.ca/resources/calls-for-papers/) | its list of calls on aging from Oxford, Springer Nature, Cell Press and others | every Monday |
 | BMJ, Sage, APA, Elsevier, Wiley, Oxford, PLOS and others | single calls in `data/manual_calls.json` | by hand |
@@ -84,7 +84,7 @@ BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages,
 
 ## Privacy
 
-Up to 25 single words from the title, abstract and keywords, each in singular and plural, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). Visits and searches are counted with [GoatCounter](https://www.goatcounter.com/help/privacy), without cookies and without storing internet addresses. It learns which page was opened, the site a visitor came from, browser, system, screen width, language and country, and that a search was made, but not what was entered (`tally()` in `app.js`). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
+Up to 25 single words from the title, abstract and keywords, each in singular and plural, and the author names, are sent to Europe PMC. Cited DOIs are sent to Crossref. Both are public research databases. Manuscript files are read inside the browser and are never uploaded. What a visitor enters is kept in the browser tab until it is closed, and Ronda itself stores nothing. GitHub hosts the site and [logs visitors' internet addresses for security](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection). Visits and searches are counted with [GoatCounter](https://www.goatcounter.com/help/privacy), without cookies and without storing internet addresses. It learns which page was opened, the site a visitor came from, browser, system, screen width and country, and that a search was made, but not what was entered (`tally()` in `app.js`). The covers are loaded from the publishers' websites and the PDF reader, only when a PDF is uploaded, from cdnjs.cloudflare.com. These can see a visitor's internet address but nothing that is entered in Ronda.
 
 ## Limits
 
