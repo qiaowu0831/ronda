@@ -99,8 +99,9 @@
     document.body.classList.remove("found", "busy");
     $("title").focus();
   });
+  const EXAMPLE = "Neighborhood disadvantage in childhood and the pace of epigenetic aging in midlife";
   $("example").addEventListener("click", () => {
-    $("title").value = "Neighborhood disadvantage in childhood and the pace of epigenetic aging in midlife";
+    $("title").value = EXAMPLE;
     $("abstract").value = "Growing up in a disadvantaged neighborhood is linked to poorer health decades later, but the biological pathways are unclear. We examined whether childhood neighborhood conditions are associated with DNA methylation measures of biological aging in midlife. Using a population-based longitudinal cohort, we linked childhood addresses to census data and measured epigenetic clocks in blood. Participants from more disadvantaged neighborhoods showed a faster pace of aging, and this difference was only partly explained by family socioeconomic status, smoking and body mass index. Social inequality in early life may leave a lasting molecular signature that contributes to health disparities in later life.";
     $("authors").value = "";
     remember();
@@ -142,6 +143,15 @@
     if (!e.kind) console.error(e);
   }
 
+  /* ---------- counting ---------- */
+  /* Tells GoatCounter that something was used, never what was entered. Without "every", one visitor counts once in eight hours. */
+  function tally(path, title, every) {
+    try {
+      const g = window.goatcounter;
+      if (g && g.url && !g.filter()) navigator.sendBeacon(g.url({ path, title, event: true }) + (every ? "&ns=true" : ""));
+    } catch { /* the counter may be blocked */ }
+  }
+
   /* ---------- search ---------- */
   form.addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -177,6 +187,11 @@
       body.add("found");
       build();
       if (innerWidth <= 640) $("results").scrollIntoView();
+      if (title === EXAMPLE) tally("ronda-example", "Ronda: visitors who tried the example");
+      else {
+        tally("ronda-searchers", "Ronda: visitors who searched");
+        tally("ronda-searches", "Ronda: all searches", true);
+      }
     } catch (e) {
       if (e.name !== "AbortError") showError(e);
     } finally {
