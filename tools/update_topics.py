@@ -68,14 +68,19 @@ def build(counted):
     return {"updated": str(dt.date.today()), "abstracts": total, "skip": SKIP, "other": weight(2, 2 * usual), "words": " ".join(table), "weights": list(table.values())}
 
 
-def main():
+def some_days():
+    """Also used by update_related.py."""
     end, days = dt.date.today() - dt.timedelta(days=9), set()
     while len(days) < DAYS:
         day = end - dt.timedelta(days=int(3630 * (1 - random.random() ** 0.7)))      # recent years a little more often
         if day.weekday() < 5:
             days.add(day)
+    return sorted(days)
+
+
+def main():
     with ThreadPoolExecutor(4) as pool:
-        table = build(pool.map(lambda d: count(read(d)), sorted(days)))
+        table = build(pool.map(lambda d: count(read(d)), some_days()))
     if table["abstracts"] < 600 * DAYS:
         raise SystemExit("Too few abstracts were found, so the old file stays as it is.")
     OUT.write_text(json.dumps(table, separators=(",", ":")) + "\n")
