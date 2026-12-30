@@ -15,7 +15,9 @@ const Engine = (() => {
   const W = { papers: 1, content: 1, group: 0.7, cited: 0.4, call: 0.15 };
   const IMPACT_MAX = 1.5;          // weight of impact when the slider is at "aim high" (grows with its square)
   const REVIEW_ONLY = /^(annual review|nature reviews|trends in|current opinion)|\breviews?$/i;
-  const WIDE_TOP = 3, WIDE_WORTH = 0.7;    // journals of many fields: papers that decide, and what the best possible match counts
+  const WIDE_TOP = 3;              // interdisciplinary journals have a list of their own, in which their three closest papers count
+  const LEAST = 0.2;               // specialized journals with a lower match are not suggested, others not listed under a level of impact
+  const TIER = { impact: 0.6, match: 0.4 };   // order of the ambitious, realistic and safe journals of both kinds
   const CLOSE = 0.4;               // content match from which it is given as a reason
   const PAPERS = 200, VERY_CLOSE = 100, YEARS = 5, GROUP_YEARS = 5, WORDS = 25;
   const EACH_YEAR = 60, ANY_YEAR = 100, IN_JOURNAL = 100;   // papers asked for: from each of the last five years, from all of them, and from one journal
@@ -57,13 +59,14 @@ const Engine = (() => {
     wide = WIDE.map(l => l.map(n => names.get(n)).filter(Boolean));
     for (const j of wide.flat()) j.wide = true;
   }
-  /* Journals that publish in many fields, in three groups of similar size. Their word profile fits no manuscript well,
+  /* Journals that publish in many fields, in five groups that get one question each. Their word profile fits no manuscript well,
    * so they are judged by the papers closest to the manuscript that they published in the last five years. */
   const WIDE = [
-    ["Scientific Reports", "PLoS ONE", "Heliyon", "iScience", "PeerJ", "Royal Society Open Science"],
+    ["Scientific Reports", "PLoS ONE"],
     ["Nature Communications", "Science Advances", "Advanced Science", "Proceedings of the National Academy of Sciences"],
-    ["Nature", "Science", "PNAS Nexus", "National Science Review", "The Innovation", "Research", "Science Bulletin", "Journal of Advanced Research",
-      "Annals of the New York Academy of Sciences", "Humanities and Social Sciences Communications",
+    ["Nature", "Science", "PNAS Nexus", "National Science Review", "The Innovation"],
+    ["Heliyon", "iScience", "PeerJ", "Royal Society Open Science", "Humanities and Social Sciences Communications"],
+    ["Research", "Science Bulletin", "Journal of Advanced Research", "Annals of the New York Academy of Sciences",
       "Philosophical Transactions of the Royal Society B: Biological Sciences", "Proceedings of the Royal Society B: Biological Sciences"]
   ];
   /* Main topics of the papers of the last 12 months (data/recent.json, tools/update_recent.py). */
@@ -418,13 +421,11 @@ const Engine = (() => {
     };
     await Promise.all([...Array(10)].map(work));
   }
-  /* The match of a journal of many fields: how close its three closest papers are, compared with the ten closest of all journals. */
-  function judgeWide(state, found, inWide) {
-    if (!found.length) return;
-    const mean = (l, n) => l.sort((a, b) => b - a).slice(0, n).reduce((a, b) => a + b, 0) / n, by = new Map();
-    const usual = mean(found.map(p => p.like), 10) || 1;
-    for (const p of new Map([...found, ...inWide].map(p => [p.id, p])).values()) if (p.journal && journals.get(p.journal).wide) push(by, p.journal, p.like * PER_YEAR ** (age(p) / 2));
-    for (const [id, l] of by) state.content.set(id, Math.max(state.content.get(id) || 0, WIDE_WORTH * Math.min(1, mean(l, WIDE_TOP) / usual) ** 2));
+  /* How close the three closest papers of each interdisciplinary journal are, compared with the ten closest papers found (0 to 1). */
+  function judgeWide(papers) {
+    const mean = (l, n) => l.sort((a, b) => b - a).slice(0, n).reduce((a, b) => a + b, 0) / n, by = new Map(), usual = mean(papers.map(p => p.like), 10) || 1;
+    for (const p of papers) if (isWide(p)) push(by, p.journal, p.like * PER_YEAR ** (age(p) / 2));
+    return new Map([...by].map(([id, l]) => [id, Math.min(1, mean(l, WIDE_TOP) / usual) ** 2]));
   }
   /* Adds papers to the lists that are shown, closest and newest first. */
   function show(state, papers) {
@@ -439,6 +440,8 @@ const Engine = (() => {
     }
     for (const id of touched) state.similar.get(id).sort((a, b) => b.points - a.points);
   }
+  const FEW = "Humanities and Social Sciences Communications";      // few of its papers are in PubMed, so its content has to be enough
+  const isWide = p => !!p.journal && journals.get(p.journal).wide === true;
   const sameTitle = (a, own) => own.length >= 20 && norm(a).slice(0, 70) === own;
 
   /* ---------- the search ---------- */
@@ -472,29 +475,31 @@ const Engine = (() => {
     if (authors) { onStep("authors", "active", "Looking for papers by you and your coauthors"); authors.catch(() => {}); }
     if (refs) { onStep("cited", "active", "Checking the journals you cite"); refs.catch(() => {}); }
 
-    const found = ((await main) || []).filter(p => !sameTitle(p.title, own)), papers = found.slice(0, PAPERS);
-    const best = papers.length ? papers[0].best : 1, bar = papers.length ? BAR * Math.min(...papers.slice(0, VERY_CLOSE).map(p => p.like)) : Infinity, inWide = (await others).filter(p => !sameTitle(p.title, own));
+    /* The two kinds of journals are kept apart from here on: "papers" are in specialized journals, "inWide" in interdisciplinary ones. */
+    const found = ((await main) || []).filter(p => !sameTitle(p.title, own)), papers = found.filter(p => !isWide(p)).slice(0, PAPERS);
+    const every = [...new Map([...found, ...(await others)].filter(p => !sameTitle(p.title, own)).map(p => [p.id, p])).values()];
+    const best = found.length ? found[0].best : 1, bar = found.length ? BAR * Math.min(...found.slice(0, VERY_CLOSE).map(p => p.like)) : Infinity, inWide = every.filter(p => isWide(p) && p.like >= bar);
     const trust = pubMedTrust(content), answered = !!(await main), papersBy = new Map(), unlisted = new Map(), match = new Map();
     for (const p of papers) {
       if (!p.journal) { if (p.journalName) add(unlisted, p.journalName, 1); continue; }
       add(match, p.journal, p.points);
       push(papersBy, p.journal, p);
     }
-    onStep("papers", "done", answered ? `${papers.length} papers like yours in ${papersBy.size + unlisted.size} journals${trust < 0.3 ? ", which count little here because PubMed hardly covers your field" : ""}` : "Europe PMC did not answer, so papers like yours are missing");
+    onStep("papers", "done", answered ? `${papers.length} papers like yours in ${papersBy.size + unlisted.size} specialized journals and ${inWide.length} in ${new Set(inWide.map(p => p.journal)).size} interdisciplinary journals${trust < 0.3 ? ". Those in specialized journals count little here, because PubMed hardly covers your field" : ""}` : "Europe PMC did not answer, so papers like yours are missing");
 
     const cited = refs && await refs, group = authors && await authors;
     if (refs) onStep("cited", "done", cited ? `${[...cited.values()].reduce((a, b) => a + b, 0)} cited papers recognised` : "Crossref did not answer, so cited journals are missing");
     if (authors) onStep("authors", "done", group ? `Recent papers found for ${group.people.filter(p => p.papers).length} of ${group.people.length} authors` : "Europe PMC did not answer, so papers by your group are missing");
-    const state = { words, mine, own, kind, best, bar, near: new Set(), similar: new Map(), input, content, trust, papersBy, match: scale(match, Math.sqrt), cited: cited || new Map(), count: papers.length,
+    const state = { words, mine, own, kind, best, bar, near: new Set(), similar: new Map(), input, content, trust, papersBy, nearest: judgeWide(every), inWide: new Set(inWide.map(p => p.journal)), match: scale(match, Math.sqrt), cited: cited || new Map(), count: papers.length,
       people: group ? group.people : [], groupPapers: group ? group.papers : [], missing: !answered || (refs && !cited) || (authors && !group),
       unlisted: [...unlisted].sort((a, b) => b[1] - a[1]).map(x => x[0]) };
-    show(state, [...found, ...inWide]);
-    judgeWide(state, found, inWide);
+    show(state, every);
     return state;
   }
 
-  /* Pure function: re-run whenever the slider, the filters or the authors change. "rows" are the suggestions,
-   * "rest" are the journals that match too weakly, so that a search for a journal can still show its match. */
+  /* Pure function: re-run whenever the slider, the filters or the authors change. "special" and "wide" are the two lists,
+   * "tiers" holds the ambitious, realistic and safe journals of both, and "rest" the journals that match too weakly, so
+   * that a search for a journal can still show its match. */
   function rank(state, { aim = 0.65, minImpact = 0, calls = [] } = {}) {
     const callsBy = new Map(), group = new Map(), groupBy = new Map();
     for (const c of calls) for (const n of c.journals || []) push(callsBy, nameKey(n), c);
@@ -506,31 +511,42 @@ const Engine = (() => {
       if (sure > 0.5) push(groupBy, p.journal, { ...p, names: by.map(x => x.name) });
     }
     const f = { group: scale(group, Math.log1p), cited: scale(state.cited, Math.sqrt) };
-    const papers = W.papers * state.trust, max = papers + W.content + (group.size ? W.group : 0) + (state.cited.size ? W.cited : 0);
-    let rows = [];
+    const special = [], across = [], rest = [];
     for (const [id, j] of journals) {
       const content = state.content.get(id) || 0, reviews = state.input.kind !== "review" && REVIEW_ONLY.test(j.name);      // some journals take reviews only
-      const reason = content >= CLOSE || state.papersBy.has(id) || groupBy.has(id) || state.cited.has(id);
-      const fit = papers * (state.match.get(id) || 0) + W.content * content + W.group * (f.group.get(id) || 0) + W.cited * (f.cited.get(id) || 0);
+      const reason = content >= CLOSE || state.papersBy.has(id) || state.inWide.has(id) || j.name === FEW && content >= 0.1 || groupBy.has(id) || state.cited.has(id);
+      const fit = W.group * (f.group.get(id) || 0) + W.cited * (f.cited.get(id) || 0) + (j.wide
+        ? W.papers * (state.nearest.get(id) || 0) : W.papers * state.trust * (state.match.get(id) || 0)) + W.content * content;
       const open = (callsBy.get(nameKey(j.name)) || []).sort((a, b) => b.match - a.match);
-      rows.push({
-        id, name: j.name, publisher: j.publisher, impact: j.impact, fit: fit / max, close: content >= CLOSE, reviews, reason,
+      (j.wide ? across : reason && !reviews ? special : rest).push({
+        id, name: j.name, publisher: j.publisher, impact: j.impact, fit, close: content >= CLOSE, reviews, wide: !!j.wide, reason, few: j.name === FEW,
         score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
-        wide: !!j.wide, similar: state.similar.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
+        similar: state.similar.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
         recent: recent.get(id) || [], topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
       });
     }
-    const best = rows.reduce((b, r) => r.reason && !r.reviews && r.fit > b ? r.fit : b, 0.0001), rest = [];
-    for (const r of rows) r.relative = Math.min(1, r.fit / best);
-    rows = rows.filter(r => r.reason && !r.reviews && r.relative >= 0.2 || !rest.push(r));
-    // "Typical" impact: the fit-weighted middle of the best matching journals.
-    const byFit = [...rows].sort((a, b) => b.fit - a.fit).slice(0, 25).sort((a, b) => a.impact - b.impact);
-    const half = byFit.reduce((s, r) => s + r.fit, 0) / 2;
+    /* The match of a journal is measured against the best journal of its own kind. In the tests, the journals that had really
+     * published a paper reached a similar match in both lists (in the middle 67 and 74 of 100), so it can be compared across them. */
+    const top = l => Math.max(0.0001, ...l.map(r => r.fit)), best = top(special), bestWide = top(across);
+    for (const r of across) r.relative = r.fit / bestWide;
+    for (const r of [...special, ...rest]) r.relative = Math.min(1, r.fit / best);
+    // The interdisciplinary journals are few, so all of them are shown, those without any related paper last.
+    for (const r of rest) r.weak = true;
+    for (const r of special) r.weak = r.relative < LEAST;
+    const listed = [...special, ...across].filter(r => !r.weak && r.reason);
+    // "Typical" impact: the middle of the best matching journals of both lists, weighted by their match.
+    const byFit = [...listed].sort((a, b) => b.relative - a.relative).slice(0, 25).sort((a, b) => a.impact - b.impact);
+    const half = byFit.reduce((s, r) => s + r.relative, 0) / 2;
     let run = 0, typical = byFit.length ? byFit[byFit.length - 1].impact : 0;
-    for (const r of byFit) { run += r.fit; if (run >= half) { typical = r.impact; break; } }
-    for (const r of rows) r.tier = r.impact >= typical * 1.35 ? "ambitious" : r.impact <= typical * 0.75 ? "safe" : "realistic";
-    rows = rows.filter(r => r.impact >= minImpact || !rest.push(r)).sort((a, b) => b.score - a.score);
-    return { rows, rest, typical };
+    for (const r of byFit) { run += r.relative; if (run >= half) { typical = r.impact; break; } }
+    for (const r of [...special, ...across]) r.tier = r.impact >= typical * 1.35 ? "ambitious" : r.impact <= typical * 0.75 ? "safe" : "realistic";
+    const shown = l => l.filter(r => !r.weak && r.impact >= minImpact || !rest.push(r)).sort((a, b) => b.reason - a.reason || b.score - a.score), lists = { special: shown(special), wide: shown(across) }, tiers = {};
+    for (const t of ["ambitious", "realistic", "safe"]) {
+      const l = [...lists.special, ...lists.wide].filter(r => r.tier === t && r.reason && r.relative >= LEAST), size = r => Math.log(r.impact + 0.3);
+      const low = Math.min(...l.map(size)), range = Math.max(...l.map(size)) - low || 1, value = r => TIER.impact * (size(r) - low) / range + TIER.match * r.relative;
+      tiers[t] = l.sort((a, b) => value(b) - value(a));
+    }
+    return { ...lists, tiers, rest, typical };
   }
 
   /* Journals whose name fits what was typed: "nature comm", "nat commun" or "pnas", best first. */

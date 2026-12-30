@@ -13,7 +13,7 @@ A free web page that recommends journals for a manuscript. Paste a title or abst
 | Signal | Points at most | Where it comes from |
 |---|---|---|
 | Similar papers | 1 | The 200 PubMed papers of the last five years that are closest to the title and abstract (Europe PMC). Newer papers count more. Retracted papers are skipped |
-| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser. The main text of an uploaded manuscript is a supplement, see below. Interdisciplinary journals are judged differently, see below |
+| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser. The main text of an uploaded manuscript is a supplement, see below |
 | Your group | 0.7 | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
 | Journals you cite | 0.4 | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
 | Impact | 0.63, or 0 to 1.5 with the slider | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
@@ -30,7 +30,14 @@ For each of the first four signals, the strongest journal gets the full points a
 
 5. For the journals that are shown, Ronda then asks for more papers inside each journal. The 200 papers above are the closest of all journals together, so a journal with many papers on the topic may have only a few among them. A paper is listed as related if its similarity is at least 60% of that of the 100th closest paper, and as very close if it reaches that paper. This list is for reading and does not change the ranking.
 
-**Interdisciplinary journals:** *Nature Communications*, *Science Advances*, *PNAS*, *Scientific Reports* and 18 other journals publish in so many fields that their word profile fits no manuscript well. They are judged by their own papers instead: three more questions look for papers in these journals only, and the similarity of a journal's three closest papers, compared with the ten closest papers of all journals, gives up to 0.7 points for journal content. All of them can be seen under "Interdisciplinary", also those that match weakly. The list is `WIDE` in `engine.js`.
+**Two separate lists:** specialized and interdisciplinary journals are searched and ranked on their own, so they do not compete with each other.
+
+- *Specialized journals* are ranked with the table above. The 200 closest papers are taken from specialized journals only.
+- *Interdisciplinary journals* are *Nature Communications*, *Science Advances*, *PNAS*, *Scientific Reports* and 18 others (`WIDE` in `engine.js`). They publish in so many fields that their word profile fits no manuscript well, and large ones would collect more papers than small ones. So five more questions look for papers in these journals only, and what counts is how close a journal's three closest papers are, compared with the ten closest papers of all journals (up to 1 point). The other signals are the same. All 22 are always listed, those without any related paper last. *Humanities and Social Sciences Communications* has only about 280 papers of the last five years in PubMed, so its match is often too low, and the page says so.
+
+**Ambitious, Realistic and Safe:** these lists combine both kinds of journals. Journals are grouped by comparing their impact with the typical impact of the best matching journals of both lists: at least 1.35 times as high is ambitious, at most 0.75 times is safe. Within a group, impact decides 60% of the order and the match 40%. Only journals with a match of at least 20 of 100 and a reason, such as a related paper, are included. They do not predict acceptance.
+
+The match of a journal is always measured against the best journal of its own kind. This makes the two kinds comparable: in a test with 313 published papers, the journal that had really published a paper reached a match of 67 in the middle if it was specialized, and 74 if it was interdisciplinary.
 
 **How the whole manuscript is used:** this is optional. `reader.js` finds the introduction, the discussion, the keywords and the titles of the cited papers in a Word, PDF or text file. Each of these parts counts like a text of about 22 words, however long it is, so title and abstract keep about 70% of the weight. Before 31 December 2026 the parts made up more than half, although they had improved the journal matches only slightly. They are used for the journal content and for the open calls. The search for similar papers still uses the title and abstract only, so nothing from the main text leaves the browser. Methods and results are left out, because they did not improve the matches in tests. A switch under the text turns all this off.
 
@@ -40,24 +47,26 @@ For each of the first four signals, the strongest journal gets the full points a
 2. 30% is a related subject, even if the words differ, such as "pace of aging" and "epigenetic clocks". `data/related.json` holds 64 numbers for each of 7,800 words, learned from 130,000 papers and the calls themselves.
 3. Up to 60 calls are shown. Those above a match of 0.3 are marked as close, the others as loosely related, because a paper can often be adapted to a call. The three best stand above the journals. All other open calls can be searched by topic or journal.
 
-**Looking up a journal:** the search field above the results shows the place, match and reasons for any journal in the table, also if it matches too weakly to be suggested. Short forms such as "nat commun" or "PNAS" work.
-
-"Ambitious", "Realistic" and "Safe" compare a journal's impact with the typical impact of the best matching journals. They do not predict acceptance.
+**Looking up a journal:** the search field above the results shows the place in the list of its kind, the match and the reasons for any journal in the table, also if it matches too weakly to be suggested. Short forms such as "nat commun" or "PNAS" work.
 
 ## How well it works
 
-Published papers were entered without telling Ronda where they appeared. The table shows how often the journal that published a paper was among the first 5, 10 and 20 suggestions. This is a strict test, because other journals on the list may suit a paper just as well.
+Published papers were entered without telling Ronda where they appeared. The table shows how often the journal that published a paper was among the first 5, 10 and 20 suggestions of its list (specialized or interdisciplinary). This is a strict test, because other journals on the list may suit a paper just as well.
 
 | Test papers | Input | Top 5 | Top 10 | Top 20 |
 |---|---|---|---|---|
-| 108 recent papers from 15 biomedical areas | title and abstract | 44% | 58% | 69% |
-| same papers | plus authors | 51% | 66% | 74% |
-| same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
+| 108 recent papers from 15 biomedical areas | title and abstract | 51% | 63% | 71% |
+| same papers | plus authors | 57% | 69% | 76% |
+| same papers, JANE, limited to the same journals, one list | title and abstract | 36% | 46% | 51% |
 | 37 papers from social science, economics, business and environment | title and abstract | 19% | 27% | 41% |
-| 110 papers from 22 interdisciplinary journals, method used until 30 December 2026 | title and abstract | 17% | 25% | 38% |
-| same papers, present method | title and abstract | 22% | 36% | 54% |
 | 259 papers with free full text, search used until 30 December 2026 | title and abstract | 32% | 46% | 56% |
 | same papers and search | whole manuscript | 32% | 47% | 58% |
+
+The 108 papers were 102 from specialized and 6 from interdisciplinary journals. For the 102, the numbers are 48%, 61% and 70%. JANE mixes both kinds in one list, which makes its task a little harder.
+
+The interdisciplinary list has only 22 journals, so it was tested on its own, with 109 papers from these journals. The right journal was first for 31% of the papers, among the first three for 55% and among the first five for 69%. By chance, it would be 5%, 14% and 23%. When all journals still shared one list, it was among the first five for 22%.
+
+In the ambitious, realistic and safe lists, the right journal was among the first ten for 51% of 193 papers from specialized journals and for 72% of the 109 papers from interdisciplinary journals. The difference comes mainly from specialized journals that are not found at all. Of the ten first journals in "Ambitious", about five are interdisciplinary, in "Realistic" two and in "Safe" one.
 
 The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the method used until 29 December 2026, it was 13%. This was measured before the search was spread over five years.
 
