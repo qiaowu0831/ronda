@@ -205,6 +205,9 @@
       view = "all";
       wanted = "";
       limit = 10;
+      if (state.count) onStep("near", "active", "Looking for more papers in the best matching journals");
+      if (state.count) await Promise.race([Engine.closest(state, current().rows.slice(0, limit).map(r => r.id), mine.signal), new Promise(r => setTimeout(r, 1500))]);
+      if (mine.signal.aborted) return;
       body.add("found");
       build();
       if (innerWidth <= 640) $("results").scrollIntoView();
@@ -233,6 +236,24 @@
     safe: ["Safe", () => "Lower impact, still a good match on topic."]
   };
   const current = () => Engine.rank(state, { aim: aim / 100, minImpact, calls: matched });
+  /* Journals that were not looked at closely yet get their complete list of similar papers a moment after they are shown. */
+  const shown = new Map();
+  async function lookCloser() {
+    const now = state, ids = [...shown.keys()];
+    if (!now.count || now.tired || ids.every(id => now.near.has(id))) return;
+    const before = new Map(ids.map(id => [id, (now.similar.get(id) || []).length]));
+    await Engine.closest(now, ids);
+    if (now !== state) return;
+    const { rows, rest } = current(), all = new Map([...rest, ...rows].map(r => [r.id, r]));
+    for (const [id, { node, args }] of shown) {
+      const r = all.get(id);
+      if (!r || !node.isConnected || r.similar.length === before.get(id)) continue;
+      const open = node.querySelector("details").open, focus = node.contains(document.activeElement);
+      const fresh = card(r, args[0], args[1], open);
+      node.replaceWith(fresh);
+      if (focus) fresh.querySelector("summary").focus();
+    }
+  }
 
   function build() {
     const slider = el("input", { type: "range", id: "aim", min: "0", max: "100", step: "5", value: String(aim), "aria-label": "How much impact counts", oninput: e => { aim = +e.target.value; draw(); } });
@@ -272,17 +293,22 @@
     draw();
   }
   function draw() {
-    const { rows, rest, typical } = current();
+    shown.clear();
+    drawList();
+    if (shown.size) lookCloser();
+  }
+  function drawList() {
+    const { rows, rest, typical } = current(), wide = [...rows, ...rest.filter(r => r.impact >= minImpact).sort((a, b) => b.fit - a.fit)].filter(r => r.wide);
     const tab = (id, name, n) => el("button", { type: "button", "aria-pressed": String(view === id), onclick: () => show(id) }, n === undefined ? name : `${name} ${n}`);
-    $("tabs").replaceChildren(tab("all", "All"), ...Object.entries(TIERS).map(([id, t]) => tab(id, t[0], rows.filter(r => r.tier === id).length)), tab("calls", "Open calls", matched.length));
+    $("tabs").replaceChildren(tab("all", "All"), ...Object.entries(TIERS).map(([id, t]) => tab(id, t[0], rows.filter(r => r.tier === id).length)), tab("wide", "Interdisciplinary", wide.length), tab("calls", "Open calls", matched.length));
     const hint = view === "calls" ? "Search all open calls by topic or journal" : "Find a journal, such as Nature Communications, and see its place";
     $("find").placeholder = hint;
     $("find").setAttribute("aria-label", hint);
     if (view === "calls") return drawCalls();
     if (wanted.length > 1) return drawFound(rows, rest);
-    const all = view === "all" ? rows : rows.filter(r => r.tier === view), some = all.slice(0, limit);
+    const all = view === "all" ? rows : view === "wide" ? wide : rows.filter(r => r.tier === view), some = all.slice(0, limit);
     $("list").replaceChildren(
-      view === "all" ? bestCalls() : el("p.tip", null, TIERS[view][1](typical)),
+      view === "all" ? bestCalls() : el("p.tip", null, view === "wide" ? "Journals that publish in many fields. They are judged by the papers closest to yours that they published in the last five years." : TIERS[view][1](typical)),
       some.length ? el("div.list", null, some.map((r, i) => card(r, i))) : el("p.tip", null, "No journal here with the current settings."),
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${all.length - some.length})`) : "",
       view === "all" && state.unlisted.length ? el("p.tip", { style: "margin-top:20px" }, `Also published papers like yours, but Ronda has no details on them yet: ${state.unlisted.slice(0, 6).join(", ")}.`) : "");
@@ -290,7 +316,6 @@
   const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : c.soon ? "closing soon" : "no deadline given";
   const source = c => c.manual && !c.confirmed ? "Found by web search, not yet confirmed on the publisher's page."
     : c.via ? `Listed by ${c.via} on ${niceDate(c.checked)}.` : `Confirmed open on ${niceDate(c.checked)}.`;
-  const BROAD = /^(nature|science|cell|nature communications|science advances|scientific reports|plos one|proceedings of the national academy of sciences.*|pnas nexus|national science review|the innovation|iscience|heliyon|peerj|advanced science|royal society open science|communications (biology|medicine)|nature (human behaviour|medicine)|elife|bmj open|cureus|medicine)$/i;
   /* The place of the journals that were searched for, with the current slider, also when they match too weakly to be suggested. */
   function drawFound(rows, rest) {
     const place = new Map(rows.map((r, i) => [r.id, i])), weak = new Map(rest.map(r => [r.id, r])), byFit = [...rows].sort((a, b) => b.fit - a.fit);
@@ -299,7 +324,7 @@
       const i = place.get(j.id), r = i === undefined ? weak.get(j.id) : rows[i];
       if (i !== undefined) return card(r, i, `Place ${i + 1} of ${n}. Without impact, it would be at place ${byFit.indexOf(r) + 1}.`, some.length === 1);
       return card(r, null, r.reviews ? "Not in your list, because it publishes reviews only." : r.reason && r.relative >= 0.2 ? "Not in your list, because its impact is below your minimum."
-        : `Not among the ${n} suggested journals. ${r.similar.length ? "Little" : "None"} of the work closest to yours appeared there, and its usual topics are different.${BROAD.test(r.name) ? " It publishes in many fields, so a low match says less than for other journals." : ""}`, some.length === 1);
+        : `Not among the ${n} suggested journals, because ${r.wide ? "few of its papers are close to yours. It publishes in many fields, so a low match says less than for other journals." : "little of the work closest to yours appeared there and its usual topics are different."}`, some.length === 1);
     };
     const other = state.unlisted.filter(x => Engine.nameKey(x).includes(Engine.nameKey(wanted)));
     $("list").replaceChildren(
@@ -339,9 +364,11 @@
       calls.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 20; drawCalls(); } }, `Show more (${(calls.length - some.length).toLocaleString("en-US")})`) : "");
   }
 
+  const SOME = 10;   // similar papers listed before "Show all"
   function reasons(r) {
     const out = [];
-    if (r.similar.length) out.push(plural(r.similar.length, "paper") + " like yours");
+    const close = r.similar.filter(p => p.close).length;
+    if (r.similar.length) out.push(close === r.similar.length ? `${plural(close, "paper")} very close to yours` : `${plural(r.similar.length, "related paper")}${close ? `, ${close} very close to yours` : ""}`);
     if (r.close) out.push("content close to yours");
     if (r.group.length) {
       const names = [...new Set(r.group.flatMap(p => p.names))];
@@ -354,7 +381,9 @@
   /* "place" is shown when a journal was searched for. Without a number i it is not among the suggestions. */
   function card(r, i, place, open) {
     const paper = (p, tail) => el("li", null, link(p.title || "Untitled", p.url), ` (${tail})`), match = Math.round(r.relative * 100);
-    return el("article", null, el("div.no", null, i === null ? "" : String(i + 1)),
+    const similar = el("ul", null, r.similar.slice(0, SOME).map(p => paper(p, p.year)));
+    const more = r.similar.length > SOME ? el("button.text", { type: "button", onclick: e => { similar.append(...r.similar.slice(SOME).map(p => paper(p, p.year))); similar.children[SOME].querySelector("a, span").focus(); e.currentTarget.remove(); } }, `Show all ${r.similar.length}`) : null;
+    const node = el("article", null, el("div.no", null, i === null ? "" : String(i + 1)),
       el("div", null,
         el("h3", null, r.name),
         el("small", null, [r.publisher, r.doaj ? "open access" : "", r.apc ? `fee up to $${r.apc.toLocaleString("en-US")}` : ""].filter(Boolean).join(", ")),
@@ -362,7 +391,7 @@
         el("p.why", null, sentence(reasons(r).join("; "))),
         r.calls.slice(0, 2).map(c => link(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
         el("details", { open },  el("summary", null, "Details"),
-          r.similar.length ? [el("h4", null, "Papers like yours"), el("ul", null, r.similar.slice(0, 5).map(p => paper(p, p.year)))] : null,
+          r.similar.length ? [el("h4", null, "Related papers of the last five years"), similar, more] : null,
           r.group.length ? [el("h4", null, "From your group"), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
           r.recent.length ? [el("h4", null, "What it publishes most recently"), el("div", null, r.recent.join(", "))]
             : r.topics.length ? [el("h4", null, "What it publishes most, all years"), el("div", null, r.topics.join(", "))] : null,
@@ -372,10 +401,12 @@
             link("Search open calls", webSearch(`"${r.name}" call for papers special issue ${new Date().getFullYear()} ${new Date().getFullYear() + 1}`))))),
       el("div.num", null, el("b", null, about(r.impact)), el("small", null, "impact"),
         el("div.meter", { role: "img", "aria-label": `Match ${match} of 100` }, el("i", { style: `width:${match}%` })), el("small", null, `match ${match}`)));
+    shown.set(r.id, { node, args: [i, place] });
+    return node;
   }
 
   /* ---------- export ---------- */
-  const listed = () => { const { rows } = current(); return (TIERS[view] ? rows.filter(r => r.tier === view) : rows).slice(0, Math.max(limit, 25)); };
+  const listed = () => { const { rows } = current(); return (TIERS[view] ? rows.filter(r => r.tier === view) : view === "wide" ? rows.filter(r => r.wide) : rows).slice(0, Math.max(limit, 25)); };
   async function copy(e) {
     const b = e.target;
     const text = listed().map((r, i) => `${i + 1}. ${r.name} (impact ${about(r.impact)}, ${r.tier}): ${reasons(r).join("; ")}${r.calls[0] ? `; ${r.calls[0].close ? "" : "loosely related "}open call: ${r.calls[0].title}` : ""}`).join("\n");
@@ -385,7 +416,7 @@
   function csv() {
     // A leading apostrophe stops spreadsheet programs from running text as a formula.
     const q = v => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-    const head = ["Rank", "Journal", "Group", "Estimated impact", "Match (0-100)", "Publisher", "Papers like yours", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
+    const head = ["Rank", "Journal", "Group", "Estimated impact", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
     const body = listed().map((r, i) => [i + 1, r.name, TIERS[r.tier][0], about(r.impact), Math.round(r.relative * 100), r.publisher, r.similar.length, r.group.length, r.citedCount, r.calls[0]?.title, r.calls[0]?.deadline, r.home]);
     const url = URL.createObjectURL(new Blob(["\ufeff" + [head, ...body].map(x => x.map(q).join(",")).join("\r\n")], { type: "text/csv" }));
     el("a", { href: url, download: "ronda-journals.csv" }).click();

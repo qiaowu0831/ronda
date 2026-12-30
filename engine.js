@@ -15,8 +15,11 @@ const Engine = (() => {
   const W = { papers: 1, content: 1, group: 0.7, cited: 0.4, call: 0.15 };
   const IMPACT_MAX = 1.5;          // weight of impact when the slider is at "aim high" (grows with its square)
   const REVIEW_ONLY = /^(annual review|nature reviews|trends in|current opinion)|\breviews?$/i;
+  const WIDE_TOP = 3, WIDE_WORTH = 0.7;    // journals of many fields: papers that decide, and what the best possible match counts
   const CLOSE = 0.4;               // content match from which it is given as a reason
-  const PAPERS = 100, PAPER_YEARS = 10, GROUP_YEARS = 5, WORDS = 25;
+  const PAPERS = 200, VERY_CLOSE = 100, YEARS = 5, GROUP_YEARS = 5, WORDS = 25;
+  const EACH_YEAR = 60, ANY_YEAR = 100, IN_JOURNAL = 100;   // papers asked for: from each of the last five years, from all of them, and from one journal
+  const BAR = 0.6;                       // a paper is shown as related if it is at least this close, compared with the 100th closest of all journals (VERY_CLOSE)
   const PAIRS = 12, LONGEST = 7500;      // words that are asked for in pairs, and the longest question (in characters) Europe PMC is sent
   const PER_YEAR = 0.9;                  // newer papers count more: 10% less for every year of age
 
@@ -29,7 +32,7 @@ const Engine = (() => {
   const fold = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const norm = s => fold(s).replace(/[^a-z0-9]/g, "");
   const nameKey = s => norm((s || "").replace(/\(.*?\)/g, "").replace(/^the /i, "").replace(/&/g, "and"));
-  const plain = s => (s || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  const plain = s => (s || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<\/?[a-z][^<>]*>/gi, "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
   const issns = s => (s || "").match(/\d{4}-\d{3}[\dX]/g) || [];
   const add = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
   const push = (map, k, v) => (map.get(k) || map.set(k, []).get(k)).push(v);
@@ -39,17 +42,30 @@ const Engine = (() => {
   };
   const today = () => new Date().toLocaleDateString("en-CA");
   const yearsAgo = n => `${new Date().getFullYear() - n}-01-01`;
+  const daysBack = years => { const d = new Date(); d.setFullYear(d.getFullYear() - years); return d.toLocaleDateString("en-CA"); };
 
   /* ---------- the journal table ---------- */
   const journals = new Map(), byIssn = new Map();
-  let topicNames = {};
+  let topicNames = {}, wide = [];
   function setJournals(data) {
     topicNames = data.topics;
     for (const [id, name, issn, impact, checked, publisher, home, apc, doaj, topics] of data.journals) {
-      journals.set(id, { id, name, impact, publisher, home, apc, doaj: !!doaj, topics });
+      journals.set(id, { id, name, issns: issns(issn), impact, publisher, home, apc, doaj: !!doaj, topics });
       for (const i of issns(issn)) byIssn.set(i, id);
     }
+    const names = new Map([...journals.values()].map(j => [j.name, j]));
+    wide = WIDE.map(l => l.map(n => names.get(n)).filter(Boolean));
+    for (const j of wide.flat()) j.wide = true;
   }
+  /* Journals that publish in many fields, in three groups of similar size. Their word profile fits no manuscript well,
+   * so they are judged by the papers closest to the manuscript that they published in the last five years. */
+  const WIDE = [
+    ["Scientific Reports", "PLoS ONE", "Heliyon", "iScience", "PeerJ", "Royal Society Open Science"],
+    ["Nature Communications", "Science Advances", "Advanced Science", "Proceedings of the National Academy of Sciences"],
+    ["Nature", "Science", "PNAS Nexus", "National Science Review", "The Innovation", "Research", "Science Bulletin", "Journal of Advanced Research",
+      "Annals of the New York Academy of Sciences", "Humanities and Social Sciences Communications",
+      "Philosophical Transactions of the Royal Society B: Biological Sciences", "Proceedings of the Royal Society B: Biological Sciences"]
+  ];
   /* Main topics of the papers of the last 12 months (data/recent.json, tools/update_recent.py). */
   const recent = new Map();
   function setRecent(data) {
@@ -73,11 +89,11 @@ const Engine = (() => {
   const profileWords = text => fold(text.replace(/<[^>]+>/g, " ")).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !SKIP.has(w) && /[a-z]{2}/.test(w))
     .map(w => w.replace(/ies$/, "y").replace(/([^sui])s$/, "$1").replace("ageing", "aging"));
   /* How often the manuscript uses each word. Words of the title count several times. If the whole manuscript
-   * was uploaded, its parts are added: each counts like a text of 75 words, however long it is, so that a
-   * long discussion does not drown the title and the abstract. Methods and results are left out, because
-   * they did not improve the matches in tests. The parts are only used here in the browser: for the journals'
+   * was uploaded, its parts are added as a supplement: each counts like a text of about 22 words, however
+   * long it is, so that title and abstract keep about 70% of the weight. Methods and results are left out,
+   * because they did not improve the matches in tests. The parts are only used here in the browser: for the journals'
    * content and the open calls, never for the questions to Europe PMC. */
-  const MORE = { keywords: 0.5, references: 0.5, introduction: 0.5, discussion: 0.5 }, PART = 150;
+  const MORE = { keywords: 0.15, references: 0.15, introduction: 0.15, discussion: 0.15 }, PART = 150;
   function countIn(input, split, titleTimes) {
     const n = new Map();
     for (const w of split(input.title)) add(n, w, titleTimes);
@@ -352,21 +368,76 @@ const Engine = (() => {
   const anyOf = words => `(${words.map(x => has(x)).join(" OR ")})`;
   const anyWeighted = words => `(${words.map(x => `${has(x)}^${(10 * x.weight / words[0].weight).toFixed(1)}`).join(" OR ")})`;
   const twoOf = words => `(${words.flatMap((x, i) => words.slice(0, i).map(y => `(${has(x, 2)} AND ${has(y, 2)})`)).join(" OR ")})`;
-  async function similarPapers(words, title, abstract, filter, signal) {
+  const between = (from, to) => ` AND HAS_ABSTRACT:Y AND FIRST_PDATE:[${daysBack(from)} TO ${daysBack(to)}]`;
+  /* The question for papers with at least two of the best words. "where" limits it to years or journals. */
+  function pairs(words, where) {
     let n = PAIRS;
-    while (n > 3 && pmcAddress(twoOf(words.slice(0, n)) + filter, 200, "core").length > LONGEST) n--;
-    const found = await Promise.all([europePmc(twoOf(words.slice(0, n)) + filter, 200, signal, "core"), europePmc(anyWeighted(words) + filter, 100, signal, "core")]);
-    if (!found[0] && !found[1]) return null;
-    const papers = [...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine = countWords(title, abstract), now = Date.now();
+    while (n > 3 && pmcAddress(twoOf(words.slice(0, n)) + where, 100, "core").length > LONGEST) n--;
+    return twoOf(words.slice(0, n)) + where;
+  }
+  const inJournals = list => ` AND (${list.flatMap(j => j.issns).map(i => `ISSN:"${i}"`).join(" OR ")})`;
+  /* How close a paper is to the manuscript (BM25). The abstract is dropped afterwards to save memory. */
+  function compare(papers, mine) {
     for (const p of papers) {
       const theirs = countWords(p.title, p.abstract), size = [...theirs.values()].reduce((a, b) => a + b, 0), k = 2 * (0.6 + 0.4 * size / 130);
       p.like = 0;
       for (const [w, c] of mine) if (theirs.has(w)) p.like += weightOf(w) * c / (c + 1.2) * theirs.get(w) / (theirs.get(w) + k);
       p.abstract = "";
     }
-    const best = Math.max(0.0001, ...papers.map(p => p.like));
-    for (const p of papers) p.points = (p.like / best) ** 2 * PER_YEAR ** Math.max(0, (now - (Date.parse(p.date) || now - 1.6e11)) / 3.156e10);
+    return papers;
+  }
+  const age = p => Math.max(0, (Date.now() - (Date.parse(p.date) || Date.now() - 1.6e11)) / 3.156e10);
+  const points = (p, best) => (p.like / best) ** 2 * PER_YEAR ** age(p);
+  /* Europe PMC puts new papers first. Each of the last five years is therefore asked for on its own,
+   * otherwise nine of ten papers would be from the last two years. */
+  async function similarPapers(words, mine, kind, signal) {
+    const found = await Promise.all([...Array(YEARS).keys()].map(y => europePmc(pairs(words, between(y + 1, y) + kind), EACH_YEAR, signal, "core"))
+      .concat(europePmc(anyWeighted(words) + between(YEARS, 0) + kind, ANY_YEAR, signal, "core")));
+    if (!found.some(x => x)) return null;
+    const papers = compare([...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine), best = Math.max(0.0001, ...papers.map(p => p.like));
+    for (const p of papers) { p.best = best; p.points = points(p, best); }
     return papers.sort((a, b) => b.points - a.points);
+  }
+  /* Papers in journals of many fields, which get their own questions (WIDE). */
+  async function widePapers(words, mine, kind, signal) {
+    const found = await Promise.all(wide.map(list => europePmc(pairs(words, inJournals(list) + between(YEARS, 0) + kind), 100, signal, "core")));
+    return compare([...new Map(found.flatMap(x => x || []).map(p => [p.id, p])).values()], mine).filter(p => p.journal);
+  }
+  /* The closest papers inside single journals. They are only looked up for journals that are shown, and make the
+   * list of related papers complete: the papers above are the closest of all journals together, so that a journal
+   * with many papers on the topic may have only a few among them. */
+  async function closest(state, ids, signal) {
+    const todo = state.count ? ids.filter(id => !state.near.has(id) && journals.get(id).issns.length) : [];
+    const work = async () => {
+      for (let id; !state.tired && (id = todo.shift()) !== undefined;) {
+        const l = await europePmc(pairs(state.words, inJournals([journals.get(id)]) + between(YEARS, 0) + state.kind), IN_JOURNAL, signal, "core");
+        if (!l) { state.tired = true; return; }      // Europe PMC is busy: the list stays as it is
+        show(state, compare(l, state.mine).filter(p => p.journal === id && !sameTitle(p.title, state.own)));
+        state.near.add(id);
+      }
+    };
+    await Promise.all([...Array(10)].map(work));
+  }
+  /* The match of a journal of many fields: how close its three closest papers are, compared with the ten closest of all journals. */
+  function judgeWide(state, found, inWide) {
+    if (!found.length) return;
+    const mean = (l, n) => l.sort((a, b) => b - a).slice(0, n).reduce((a, b) => a + b, 0) / n, by = new Map();
+    const usual = mean(found.map(p => p.like), 10) || 1;
+    for (const p of new Map([...found, ...inWide].map(p => [p.id, p])).values()) if (p.journal && journals.get(p.journal).wide) push(by, p.journal, p.like * PER_YEAR ** (age(p) / 2));
+    for (const [id, l] of by) state.content.set(id, Math.max(state.content.get(id) || 0, WIDE_WORTH * Math.min(1, mean(l, WIDE_TOP) / usual) ** 2));
+  }
+  /* Adds papers to the lists that are shown, closest and newest first. */
+  function show(state, papers) {
+    const touched = new Set();
+    for (const p of papers) {
+      if (!p.journal || p.like < state.bar) continue;
+      p.points = points(p, state.best);
+      p.close = p.like >= state.bar / BAR;
+      const l = state.similar.get(p.journal) || state.similar.set(p.journal, []).get(p.journal);
+      if (!l.some(x => x.id === p.id)) l.push(p);
+      touched.add(p.journal);
+    }
+    for (const id of touched) state.similar.get(id).sort((a, b) => b.points - a.points);
   }
   const sameTitle = (a, own) => own.length >= 20 && norm(a).slice(0, 70) === own;
 
@@ -382,20 +453,21 @@ const Engine = (() => {
   }
 
   async function search(input, { signal, onStep = () => {} } = {}) {
-    const own = norm(input.title).slice(0, 70), words = tellingWords(input.title, input.abstract);
+    const own = norm(input.title).slice(0, 70), words = tellingWords(input.title, input.abstract), mine = countWords(input.title, input.abstract);
     const content = contentMatch(input);
     if (words.length < 3 || !content.size) throw new ApiError("input", "This text is too short for a search. Please add the abstract.");
     onStep("content", "done", `${journals.size.toLocaleString("en-US")} journals compared ${input.parts ? "with your whole manuscript" : "by what they publish"}`);
 
     onStep("papers", "active", "Looking for papers like yours");
     const kind = input.kind === "review" ? ' AND PUB_TYPE:"Review"' : "";
-    const main = similarPapers(words, input.title, input.abstract, ` AND HAS_ABSTRACT:Y AND FIRST_PDATE:[${yearsAgo(PAPER_YEARS - 1)} TO ${today()}]${kind}`, signal);
+    const main = similarPapers(words, mine, kind, signal), others = widePapers(words, mine, kind, signal);
     const authors = input.authors.length ? groupPapers(input.authors, words, own, signal) : null;
     const refs = input.dois.length ? citedJournals(input.dois, signal) : null;
     if (authors) { onStep("authors", "active", "Looking for papers by you and your coauthors"); authors.catch(() => {}); }
     if (refs) { onStep("cited", "active", "Checking the journals you cite"); refs.catch(() => {}); }
 
-    const papers = ((await main) || []).filter(p => !sameTitle(p.title, own)).slice(0, PAPERS);
+    const found = ((await main) || []).filter(p => !sameTitle(p.title, own)), papers = found.slice(0, PAPERS);
+    const best = papers.length ? papers[0].best : 1, bar = papers.length ? BAR * Math.min(...papers.slice(0, VERY_CLOSE).map(p => p.like)) : Infinity, inWide = (await others).filter(p => !sameTitle(p.title, own));
     const trust = pubMedTrust(content), answered = !!(await main), papersBy = new Map(), unlisted = new Map(), match = new Map();
     for (const p of papers) {
       if (!p.journal) { if (p.journalName) add(unlisted, p.journalName, 1); continue; }
@@ -407,9 +479,12 @@ const Engine = (() => {
     const cited = refs && await refs, group = authors && await authors;
     if (refs) onStep("cited", "done", cited ? `${[...cited.values()].reduce((a, b) => a + b, 0)} cited papers recognised` : "Crossref did not answer, so cited journals are missing");
     if (authors) onStep("authors", "done", group ? `Recent papers found for ${group.people.filter(p => p.papers).length} of ${group.people.length} authors` : "Europe PMC did not answer, so papers by your group are missing");
-    return { input, content, trust, papersBy, match: scale(match, Math.sqrt), cited: cited || new Map(), count: papers.length,
+    const state = { words, mine, own, kind, best, bar, near: new Set(), similar: new Map(), input, content, trust, papersBy, match: scale(match, Math.sqrt), cited: cited || new Map(), count: papers.length,
       people: group ? group.people : [], groupPapers: group ? group.papers : [], missing: !answered || (refs && !cited) || (authors && !group),
       unlisted: [...unlisted].sort((a, b) => b[1] - a[1]).map(x => x[0]) };
+    show(state, [...found, ...inWide]);
+    judgeWide(state, found, inWide);
+    return state;
   }
 
   /* Pure function: re-run whenever the slider, the filters or the authors change. "rows" are the suggestions,
@@ -435,7 +510,7 @@ const Engine = (() => {
       rows.push({
         id, name: j.name, publisher: j.publisher, impact: j.impact, fit: fit / max, close: content >= CLOSE, reviews, reason,
         score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
-        similar: state.papersBy.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
+        wide: !!j.wide, similar: state.similar.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
         recent: recent.get(id) || [], topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
       });
     }
@@ -467,5 +542,5 @@ const Engine = (() => {
     return found.sort((a, b) => b.points - a.points || b.j.impact - a.j.impact).map(x => x.j);
   }
 
-  return { search, rank, matchCalls, findJournals, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, closest, rank, matchCalls, findJournals, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();

@@ -12,8 +12,8 @@ A free web page that recommends journals for a manuscript. Paste a title or abst
 
 | Signal | Points at most | Where it comes from |
 |---|---|---|
-| Similar papers | 1 | The 100 PubMed papers of the last 10 years that are closest to the title and abstract (Europe PMC). Newer papers count more. Retracted papers are skipped |
-| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser. An uploaded manuscript is compared as a whole, see below |
+| Similar papers | 1 | The 200 PubMed papers of the last five years that are closest to the title and abstract (Europe PMC). Newer papers count more. Retracted papers are skipped |
+| Journal content | 1 | A word profile of every journal, built from about 100 of its recent titles in any field (`data/words.json`) and compared with the manuscript inside the browser. The main text of an uploaded manuscript is a supplement, see below. Interdisciplinary journals are judged differently, see below |
 | Your group | 0.7 | Recent PubMed papers by the listed authors. Papers by other people with the same name are left out where the coauthors show it |
 | Journals you cite | 0.4 | DOIs in the reference list (Crossref). Word files that use Zotero or Mendeley are read automatically |
 | Impact | 0.63, or 0 to 1.5 with the slider | Estimated from open citation counts (`data/journals.json`). The slider sets how much it counts |
@@ -24,11 +24,15 @@ For each of the first four signals, the strongest journal gets the full points a
 **How similar papers are found:**
 
 1. The 25 most telling words of the manuscript are chosen. A word is telling if it is frequent in the manuscript, rare in other abstracts, and of the kind that authors put in titles. This keeps "puberty" and drops "quantified". The weights of 37,000 words come from 130,000 abstracts (`data/topics.json`).
-2. Europe PMC is asked for papers that contain at least two of the 12 best words, and for papers that contain any of the 25, where the best words count more. This gives up to 300 papers.
+2. Europe PMC is asked for papers that contain at least two of the 12 best words. Because it lists new papers first, each of the last five years gets its own question (60 papers each). One more question asks for papers that contain any of the 25 words, where the best words count more (100 papers).
 3. These papers are compared with the manuscript inside the browser, by title and abstract (BM25, a standard measure of text similarity).
-4. A paper's points are its similarity squared, minus 10% for every year of age. The 100 papers with the most points count for their journals.
+4. A paper's points are its similarity squared, minus 10% for every year of age. The 200 papers with the most points count for their journals.
 
-**How the whole manuscript is used:** this is optional. `reader.js` finds the introduction, the discussion, the keywords and the titles of the cited papers in a Word, PDF or text file. Each of these parts counts like a text of 75 words next to the title and abstract, however long it is. They are used for the journal content and for the open calls. The search for similar papers still uses the title and abstract only, so nothing from the main text leaves the browser. Methods and results are left out, because they did not improve the matches in tests. A switch under the text turns all this off.
+5. For the journals that are shown, Ronda then asks for more papers inside each journal. The 200 papers above are the closest of all journals together, so a journal with many papers on the topic may have only a few among them. A paper is listed as related if its similarity is at least 60% of that of the 100th closest paper, and as very close if it reaches that paper. This list is for reading and does not change the ranking.
+
+**Interdisciplinary journals:** *Nature Communications*, *Science Advances*, *PNAS*, *Scientific Reports* and 18 other journals publish in so many fields that their word profile fits no manuscript well. They are judged by their own papers instead: three more questions look for papers in these journals only, and the similarity of a journal's three closest papers, compared with the ten closest papers of all journals, gives up to 0.7 points for journal content. All of them can be seen under "Interdisciplinary", also those that match weakly. The list is `WIDE` in `engine.js`.
+
+**How the whole manuscript is used:** this is optional. `reader.js` finds the introduction, the discussion, the keywords and the titles of the cited papers in a Word, PDF or text file. Each of these parts counts like a text of about 22 words, however long it is, so title and abstract keep about 70% of the weight. Before 31 December 2026 the parts made up more than half, although they had improved the journal matches only slightly. They are used for the journal content and for the open calls. The search for similar papers still uses the title and abstract only, so nothing from the main text leaves the browser. Methods and results are left out, because they did not improve the matches in tests. A switch under the text turns all this off.
 
 **How open calls are matched:**
 
@@ -46,14 +50,16 @@ Published papers were entered without telling Ronda where they appeared. The tab
 
 | Test papers | Input | Top 5 | Top 10 | Top 20 |
 |---|---|---|---|---|
-| 108 recent papers from 15 biomedical areas | title and abstract | 46% | 59% | 66% |
-| same papers | plus authors | 53% | 64% | 71% |
+| 108 recent papers from 15 biomedical areas | title and abstract | 44% | 58% | 69% |
+| same papers | plus authors | 51% | 66% | 74% |
 | same papers, JANE, limited to the same journals | title and abstract | 36% | 46% | 51% |
-| 37 papers from social science, economics, business and environment | title and abstract | 19% | 24% | 38% |
-| 259 papers with free full text, most of them from the last week of December 2026 | title and abstract | 32% | 46% | 56% |
-| same papers | whole manuscript | 33% | 47% | 58% |
+| 37 papers from social science, economics, business and environment | title and abstract | 19% | 27% | 41% |
+| 110 papers from 22 interdisciplinary journals, method used until 30 December 2026 | title and abstract | 17% | 25% | 38% |
+| same papers, present method | title and abstract | 22% | 36% | 54% |
+| 259 papers with free full text, search used until 30 December 2026 | title and abstract | 32% | 46% | 56% |
+| same papers and search | whole manuscript | 32% | 47% | 58% |
 
-The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the earlier method, used until 29 December 2026, it was 13%.
+The similar papers were also checked against PubMed's own list of similar articles. Of the first ten papers Ronda finds, 51% are on that list (65 papers that were not used for tuning). With the method used until 29 December 2026, it was 13%. This was measured before the search was spread over five years.
 
 Open calls were tested with published papers that had appeared in a call that was still open. The table shows how often this call was among the first 10, 20 and 50 of 16,000 calls.
 
@@ -62,7 +68,7 @@ Open calls were tested with published papers that had appeared in a call that wa
 | 346 papers, method used until 30 December 2026 | title and abstract | 35% | 42% | 53% |
 | same papers, present method | title and abstract | 44% | 54% | 66% |
 | 193 of them with free full text | title and abstract | 48% | 58% | 69% |
-| same 193 papers | whole manuscript | 55% | 63% | 75% |
+| same 193 papers | whole manuscript | 52% | 61% | 75% |
 
 The earlier method also hid every call below a fixed limit, which left only 24% of the right calls visible.
 
@@ -77,7 +83,7 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/calls.json` | open calls | `tools/update_calls.py` | every day |
 | `data/calls_state.json` | lists that did not answer, and collections known to be closed | `tools/update_calls.py` | every day |
 | `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
-| `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two months |
+| `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two weeks |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/related.json` | which words belong together | `tools/update_related.py` | by hand, every year or two |
