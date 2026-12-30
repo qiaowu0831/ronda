@@ -223,36 +223,60 @@ const Engine = (() => {
       .map(w => w.replace(/ies$/, "y").replace(/([^sui])s$/, "$1"));
   }
   const SHORT_CALL = 0.88;
-  function matchCalls(calls, title, abstract) {
-    const today = new Date().toLocaleDateString("en-CA");
-    const live = calls.filter(c => !c.deadline || c.deadline >= today);
-    const docs = live.map(c => {
-      const v = new Map();
-      for (const w of tokens(c.title)) v.set(w, (v.get(w) || 0) + 2);
-      (c.terms || []).forEach((w, i) => { for (const t of tokens(w)) v.set(t, (v.get(t) || 0) + 1.2 - i * 0.025); });
-      return v;
+  /* A call is shown until its deadline, and only while somebody has seen it open lately: within 60 days,
+   * or 30 if it has no deadline. This also holds when the daily update stands still (KEEP_DAYS in tools/update_calls.py). */
+  function openCalls(calls, now = new Date()) {
+    const day = n => new Date(now - n * 864e5).toLocaleDateString("en-CA"), today = day(0), month = day(30), twoMonths = day(60);
+    return calls.filter(c => (!c.deadline || c.deadline >= today) && (!c.checked || c.checked >= (c.deadline ? twoMonths : month)));
+  }
+  /* Which open calls use which words, and how much. This is the same for every search, so it is worked out once. */
+  let callWords = null;
+  function readCalls(calls) {
+    const day = new Date().toDateString();
+    if (callWords && callWords.calls === calls && callWords.day === day) return callWords;
+    const live = openCalls(calls), uses = new Map(), stems = new Map(), n = live.length;
+    const stem = w => { let s = stems.get(w); if (!s) stems.set(w, s = tokens(w)); return s; };
+    live.forEach((c, i) => {
+      const add = (w, x) => {
+        let u = uses.get(w);
+        if (!u) uses.set(w, u = { at: [], x: [] });
+        const last = u.at.length - 1;
+        if (u.at[last] === i) u.x[last] += x; else { u.at.push(i); u.x.push(x); }
+      };
+      for (const w of tokens(c.title)) add(w, 2);
+      (c.terms || []).forEach((w, k) => { for (const s of stem(w)) add(s, 1.2 - k * 0.025); });
     });
-    const df = new Map();
-    for (const v of docs) for (const w of v.keys()) df.set(w, (df.get(w) || 0) + 1);
-    const idf = w => Math.log((live.length + 1) / ((df.get(w) || 0) + 0.5));
-    const q = new Map();
+    const idf = w => Math.log((n + 1) / ((uses.has(w) ? uses.get(w).at.length : 0) + 0.5)), lens = new Float64Array(n);
+    for (const [w, u] of uses) {
+      const rare = idf(w);
+      u.at.forEach((i, k) => { const x = u.x[k] = Math.log1p(u.x[k]) * rare; lens[i] += x * x; });
+    }
+    for (let i = 0; i < n; i++) lens[i] = Math.sqrt(lens[i]) || 1;
+    // Some calls are known by their title only. Without a minimum length two shared words would lift them above calls described in full.
+    const full = [...lens].filter((x, i) => (live[i].terms || []).length >= 20).sort((a, b) => a - b), least = SHORT_CALL * (full[full.length >> 1] || 0);
+    return callWords = { calls, day, live, uses, idf, lens, least };
+  }
+  /* Open calls that share enough words with the manuscript, best first. */
+  function matchCalls(calls, title, abstract) {
+    const { live, uses, idf, lens, least } = readCalls(calls), q = new Map(), hits = new Map();
     for (const w of tokens(title)) q.set(w, (q.get(w) || 0) + 2);
     for (const w of tokens(abstract)) q.set(w, (q.get(w) || 0) + 1);
-    const vec = v => new Map([...v].map(([w, n]) => [w, Math.log1p(n) * idf(w)]));
-    const len = v => Math.sqrt([...v.values()].reduce((s, x) => s + x * x, 0)) || 1;
-    // Some calls are known by their title only. Without a minimum length two shared words would lift them above calls described in full.
-    const vecs = docs.map(vec), lens = vecs.map(len);
-    const full = lens.filter((x, i) => (live[i].terms || []).length >= 20).sort((a, b) => a - b), least = SHORT_CALL * (full[full.length >> 1] || 0);
-    const Q = vec(q), ql = len(new Map([...Q].filter(([w]) => df.has(w))));
-    return live.map((c, i) => {
-      const D = vecs[i];
-      let dot = 0;
-      const shared = [];
-      for (const [w, x] of D) if (Q.has(w)) { dot += x * Q.get(w); shared.push([x * Q.get(w), w]); }
+    let size = 0;
+    for (const [w, count] of q) {
+      const u = uses.get(w);
+      if (!u) continue;
+      const x = Math.log1p(count) * idf(w);
+      size += x * x;
+      u.at.forEach((i, k) => push(hits, i, [x * u.x[k], w]));
+    }
+    const out = [];
+    for (const [i, shared] of hits) {
       // One shared word is not a match. Two are only if both stand in the title of the call.
-      const inTitle = shared.length === 2 && (t => shared.every(s => t.includes(s[1])))(tokens(c.title));
-      return { ...c, match: shared.length > 2 || inTitle ? dot / (Math.max(lens[i], least) * ql) : 0, shared: shared.sort((a, b) => b[0] - a[0]).slice(0, 4).map(s => s[1]) };
-    }).sort((a, b) => b.match - a.match);
+      if (shared.length < 2 || shared.length === 2 && (t => !shared.every(s => t.includes(s[1])))(tokens(live[i].title))) continue;
+      const match = shared.reduce((s, h) => s + h[0], 0) / (Math.max(lens[i], least) * (Math.sqrt(size) || 1));
+      out.push({ ...live[i], match, shared: shared.sort((a, b) => b[0] - a[0]).slice(0, 4).map(s => s[1]) });
+    }
+    return out.sort((a, b) => b.match - a.match);
   }
 
   /* ---------- papers like this one ----------
@@ -393,5 +417,5 @@ const Engine = (() => {
     return { rows, typical };
   }
 
-  return { search, rank, matchCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, rank, matchCalls, openCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();

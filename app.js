@@ -35,6 +35,9 @@
   let state = null, run = null, matched = [], view = "all", limit = 10, aim = 65, minImpact = 0;
   let callData = { calls: [], status: {} };
   const callsReady = fetch("data/calls.json").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+    // Calls confirmed on the day their publisher was last read carry no date of their own.
+    for (const c of d.calls) c.checked = c.checked || d.status[c.publisher] || d.updated;
+    d.calls = Engine.openCalls(d.calls);
     callData = d;
     const by = {};
     for (const c of d.calls) by[c.publisher] = (by[c.publisher] || 0) + 1;
@@ -255,7 +258,7 @@
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, `Show more (${all.length - some.length})`) : "",
       view === "all" && state.unlisted.length ? el("p.tip", { style: "margin-top:20px" }, `Also published papers like yours, but Ronda has no details on them yet: ${state.unlisted.slice(0, 6).join(", ")}.`) : "");
   }
-  const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : "no deadline given";
+  const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : c.soon ? "closing soon" : "no deadline given";
   const source = c => c.manual && !c.confirmed ? "Found by web search, not yet confirmed on the publisher's page."
     : c.via ? `Listed by ${c.via} on ${niceDate(c.checked)}.` : `Confirmed open on ${niceDate(c.checked)}.`;
   /* The best matching calls stand above the journals, also when their journal is further down or not on the list. */

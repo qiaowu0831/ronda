@@ -51,14 +51,15 @@ The weights were chosen with the help of these papers, so results for new papers
 
 | File | Content | Updated by | When |
 |---|---|---|---|
-| `data/calls.json` | open calls | `tools/update_calls.py` | every Monday |
+| `data/calls.json` | open calls | `tools/update_calls.py` | every day |
+| `data/calls_state.json` | lists that did not answer, and collections known to be closed | `tools/update_calls.py` | every day |
 | `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
 | `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two months |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
-GitHub runs the daily, weekly and monthly updates by itself and saves the new files. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. It pauses this if the project has had no activity for 60 days. You can turn it back on in the Actions tab.
+GitHub runs the daily, weekly and monthly updates by itself and saves the new files. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. GitHub pauses updates in projects without any activity for 60 days, but the daily saving counts as activity. If they ever stand still, turn them back on in the Actions tab.
 
 The journal table and the list of recent topics are the only parts that use OpenAlex, whose data are free to copy (CC0). They do so in the background. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
@@ -68,18 +69,28 @@ The journal table and the list of recent topics are the only parts that use Open
 
 | Source | What is read | How |
 |---|---|---|
-| Taylor & Francis, Routledge, Cogent, Dove | all calls | every Monday |
-| Frontiers | research topics of the journals under `frontiers` | every Monday |
-| MDPI | special issues of the journals under `mdpi` (titles and deadlines only) | every Monday |
-| Springer Nature, BMC, Nature Portfolio | all open collections of the 490 journals under `springer_nature`. Nature Reviews journals are left out, because they usually invite their authors | every Monday |
-| Cambridge University Press, JMIR Publications | calls of the journals under `cambridge` and `jmir` | every Monday |
-| [McMaster Institute for Research on Aging](https://mira.mcmaster.ca/resources/calls-for-papers/) | its list of calls on aging from Oxford, Springer Nature, Cell Press and others | every Monday |
+| Taylor & Francis, Routledge, Cogent, Dove | all calls | every day |
+| Frontiers | all open research topics of the journals under `frontiers` | every day, whole lists once a week |
+| MDPI | special issues of the journals under `mdpi` (titles and deadlines only) | every day |
+| Springer Nature, BMC, Nature Portfolio | all open collections of the 490 journals under `springer_nature`. Nature Reviews journals are left out, because they usually invite their authors | every day |
+| Cambridge University Press, JMIR Publications | calls of the journals under `cambridge` and `jmir` | every day |
+| [McMaster Institute for Research on Aging](https://mira.mcmaster.ca/resources/calls-for-papers/) | its list of calls on aging from Oxford, Springer Nature, Cell Press and others | every day |
 | BMJ, Sage, APA, Elsevier, Wiley, Oxford, PLOS and others | single calls in `data/manual_calls.json` | by hand |
 
 BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages, so their calls do not renew by themselves. On the page, every call says when it was confirmed, or that it was found by web search and still needs checking.
 
+**How the list stays up to date**
+
+- Every publisher is read every day at 04:17 UTC. At 11:47 UTC, a second start reads again whatever did not answer the first time.
+- A call disappears on the day after its deadline, or as soon as its journal no longer lists it. Deadlines that editors move are updated every day for most publishers. For Frontiers, they are read again during the last five days before a deadline and every four to eight weeks.
+- Frontiers has up to 40 pages of topics per journal. The first three pages are read every day, and the whole list once a week, a seventh of the journals each day. Topics whose deadline has passed but that still take papers are shown as "closing soon".
+- If a list cannot be read, its known calls stay, with the date when they were last confirmed. The same happens if a publisher suddenly shows less than half of its calls, because its page has probably changed.
+- A call that nobody has confirmed for 60 days is no longer shown. Without a deadline, the limit is 30 days. The web page applies this rule itself, so it also works if the updates stand still. It applies to calls added by hand as well.
+- On Mondays, `python3 tools/update_calls.py --check` looks for problems: a publisher not read for more than three days, a list without an answer for more than two weeks, or calls added by hand that are about to disappear. If it finds one, the run is marked as failed, and GitHub sends an e-mail to the owner. The message is at the end of the run in the Actions tab.
+- `python3 tools/test_update_calls.py` checks these rules without using the internet.
+
 - **Which journals are checked:** edit `data/sources.json`.
-- **Adding a call by hand:** add an entry to `data/manual_calls.json`. Use `"confirmed": true` if you saw it on the publisher's page, or `"via": "web search"` if not. It disappears by itself after its deadline.
+- **Adding a call by hand:** add an entry to `data/manual_calls.json`. Use `"confirmed": true` if you saw it on the publisher's page, or `"via": "web search"` if not. Write the date of your check under `"checked"`. The call disappears by itself after its deadline, or 60 days after the check (30 days without a deadline). To keep it longer, check it again and change that date.
 - Only titles, journals, deadlines, links and a few key words are stored, not the publishers' texts.
 
 ## Privacy
