@@ -634,5 +634,8 @@
   "pediatrics.jmir.org",
   "publichealth.jmir.org"
  ],
- "mcmaster": "https://mira.mcmaster.ca/resources/calls-for-papers/"
+ "mcmaster": "https://mira.mcmaster.ca/resources/calls-for-papers/",
+"names": {
+  "Women's Studies": 0
+}
 }
