@@ -4,7 +4,7 @@
 The data are open (OpenAlex, CC0) and are read in the background; visitors never contact
 OpenAlex. Every journal needs one question, and 1,000 questions a day are free, so a daily
 job on GitHub works through the list: journals never checked first (higher impact first),
-then those whose last check is more than two months old. Until a journal has been checked,
+then those whose last check is more than two weeks old. Until a journal has been checked,
 the page shows its topics of all years from data/journals.json and says so.
 
   python3 tools/update_recent.py [journals per run, default 900]
@@ -15,19 +15,21 @@ from concurrent.futures import ThreadPoolExecutor
 import update_journals as oa
 
 OUT = oa.DATA / "recent.json"
-TOPICS, LEAST, AGAIN = 4, 8, 60       # topics per journal, papers a journal needs, days until the next check
+TOPICS, LEAST, AGAIN = 4, 8, 14       # topics per journal, papers a journal needs, days until the next check
 
 
 def ask(k):
-    """[topic id, ...], most papers first, or None without an answer. News and letters with few references are left out."""
-    d = oa.get("works", filter=f"primary_location.source.id:S{k},from_publication_date:{oa.TODAY - dt.timedelta(days=365)},to_publication_date:{oa.TODAY},"
-               "type:article|review,referenced_works_count:>4", group_by="primary_topic.id", **{"per-page": 200})
-    if not d or "group_by" not in d:
-        return k, None
-    groups = [g for g in d["group_by"] if g["key"].rsplit("/", 1)[-1][1:].isdigit()]
-    if sum(g["count"] for g in groups) < LEAST:
-        return k, []
-    return k, [(int(g["key"].rsplit("/T", 1)[-1]), g["key_display_name"]) for g in sorted(groups, key=lambda g: -g["count"]) if g["count"] > 1][:TOPICS]
+    """[topic id, ...], most papers first, or None without an answer. News and letters with few references are left out,
+    unless that leaves too little, because OpenAlex does not have the references of every publisher."""
+    for kind in ("type:article|review,referenced_works_count:>4", "type:!paratext"):
+        d = oa.get("works", filter=f"primary_location.source.id:S{k},from_publication_date:{oa.TODAY - dt.timedelta(days=365)},to_publication_date:{oa.TODAY},{kind}",
+                   group_by="primary_topic.id", **{"per-page": 200})
+        if not d or "group_by" not in d:
+            return k, None
+        groups = [g for g in d["group_by"] if g["key"].rsplit("/", 1)[-1][1:].isdigit()]
+        if sum(g["count"] for g in groups) >= LEAST:
+            return k, [(int(g["key"].rsplit("/T", 1)[-1]), g["key_display_name"]) for g in sorted(groups, key=lambda g: -g["count"]) if g["count"] > 1][:TOPICS]
+    return k, []
 
 
 def main():
