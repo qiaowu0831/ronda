@@ -4,11 +4,15 @@
 Writes data/calls.json. Uses only the Python standard library.
   python3 tools/update_calls.py                 all publishers
   python3 tools/update_calls.py frontiers mdpi  only these
+  python3 tools/update_calls.py --missing       only those not read completely today
+  python3 tools/update_calls.py --check         reads nothing, reports what needs attention
 Which journals are read is set in data/sources.json.
-Entries added by hand live in data/manual_calls.json and are always kept
-until their deadline passes.
+Entries added by hand live in data/manual_calls.json.
+
+A call leaves the list when its deadline passes, when its journal no longer lists it,
+or when nobody has confirmed it for too long (KEEP_DAYS, the same rule as in engine.js).
 """
-import datetime as dt, gzip, html, json, re, sys, time, urllib.parse, urllib.request
+import datetime as dt, gzip, html, json, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,9 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 TODAY = dt.date.today()
-UA = "ronda-calls/1.0 (weekly check of open calls for papers)"
+UA = "ronda-calls/1.0 (daily check of open calls for papers)"
 WORKERS = 4
-RECHECK_DAYS = 28          # reread a known call's own page after this many days
+RECHECK_DAYS = 28          # reread a known call's own page after 28 to 55 days, so that not all are due at once
+KEEP_DAYS = (30, 60)       # days a call stays without being confirmed again: without and with a deadline
+FULL = "--missing" not in sys.argv      # read long lists to the end; scheduled runs do that for a part of them each day
+GIVE_UP = 12               # stop asking a site after this many failures in a row
 STOP = set("""the and for with from that this these those are was were been being have has had not but can may will
 would could should into onto over under between among within without across about their there where when which who whom
 whose what how why also such than then them they our your its it's his her more most many much some any all both each
@@ -37,18 +44,39 @@ MONTHS = {m: i for i, m in enumerate(
     "january february march april may june july august september october november december".split(), 1)}
 
 
+silent, lock = Counter(), threading.Lock()      # failures in a row per site
+
+
 def fetch(url, tries=2, timeout=40):
+    """Text of a page, "" if the site says that it does not exist, None if it could not be read."""
+    site = urllib.parse.urlsplit(url).netloc
     for k in range(tries):
+        if silent[site] >= GIVE_UP:
+            return None
+        wait = 2
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read()
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
-                return raw.decode("utf-8", "replace")
+            with lock:
+                silent[site] = 0
+            return raw.decode("utf-8", "replace")
         except Exception as e:
-            err = e
-            time.sleep(2)
+            err = str(e).split("\n")[0]
+            if getattr(e, "code", 0) in (404, 410):
+                with lock:
+                    silent[site] = 0
+                return ""
+            if getattr(e, "code", 0) in (429, 503) and str(e.headers.get("Retry-After", "")).isdigit():
+                wait = min(60, int(e.headers["Retry-After"]))
+        with lock:
+            silent[site] += 1
+            if silent[site] == GIVE_UP:
+                print(f"  {site} does not answer, not asked again in this run", file=sys.stderr)
+        if k + 1 < tries:
+            time.sleep(wait)
     print(f"  could not read {url}: {err}", file=sys.stderr)
     return None
 
@@ -78,10 +106,24 @@ def clean(text):
     return re.sub(r"^(?:special (?:issue )?)?(?:new )?calls? for (?:papers|submissions)(?: on)?\s*(?:theme issue|special issue)?\s*[:\u2013-]*\s*", "", text, flags=re.I).strip() or text
 
 
+def age(day):
+    return (TODAY - dt.date.fromisoformat(day)).days
+
+
 def fresh(old):
-    """A call whose own page was read recently and that is still open."""
-    return old and old.get("read") and (TODAY - dt.date.fromisoformat(old["read"])).days < RECHECK_DAYS \
-        and (old.get("deadline") or "9") >= TODAY.isoformat()
+    """A call whose own page need not be read again yet. Shortly before a deadline it is, because editors often give more time."""
+    if not old or not old.get("read") or (old.get("deadline") or "9") < TODAY.isoformat():
+        return False
+    soon = old.get("deadline") and age(old["deadline"]) >= -5
+    return age(old["read"]) < (3 if soon else RECHECK_DAYS + zlib.crc32(old["id"].encode()) % RECHECK_DAYS)
+
+
+def current(c):
+    """The deadline has not passed, and the call was confirmed recently enough."""
+    return (c.get("deadline") or "9") >= TODAY.isoformat() and age(c["checked"]) <= KEEP_DAYS[bool(c.get("deadline"))]
+
+
+key = lambda name: re.sub(r"[^a-z0-9]+", "", name.lower().replace("&", "and"))
 
 
 def terms(text, n=30):
@@ -90,62 +132,83 @@ def terms(text, n=30):
     return [w for w, _ in Counter(words).most_common(n)]
 
 
+# Every collector returns its open calls, the names of the journals whose lists were read completely,
+# the lists that could not be read, and how many lists there are.
 # ---------------------------------------------------------------- Frontiers
 def frontiers(slugs, known):
-    found = {}
+    """Each list has up to 40 pages of 24 topics, open ones mostly first. A scheduled run reads a journal's list completely
+    once a week, a seventh of the journals each day, and only the first three pages on the other days."""
+    def journal(slug):
+        name, cards, full = None, [], FULL or zlib.crc32(slug.encode()) % 7 == TODAY.weekday()
+        for n in range(1, 61 if full else 4):
+            page = fetch(f"https://www.frontiersin.org/journals/{slug}/research-topics" + f"?page={n}" * (n > 1))
+            here = re.split(r'<article class="CardResearchTopic', page or "")[1:]
+            if page is None or n == 1 and not here:
+                return slug, name, cards, None
+            if n == 1:
+                m = re.search(r"<title>([^<]+)</title>", page)
+                name = re.sub(r"\s*\|.*$", "", html.unescape(m.group(1) if m else "").replace("Frontiers |", "")).strip()
+                if not name.lower().startswith("frontiers"):
+                    name = "Frontiers in " + slug.replace("-", " ").title()
+            here = [c for c in here if "Submission open" in c]
+            cards += here
+            if not here:                              # only closed topics from here on, or the end of the list
+                return slug, name, cards, True
+        return slug, name, cards, False
 
-    def listing(slug):
-        return slug, fetch(f"https://www.frontiersin.org/journals/{slug}/research-topics")
-
-    failed = 0
+    found, names, unread, empty = {}, set(), [], 0
     with ThreadPoolExecutor(WORKERS) as pool:
-        for slug, page in pool.map(listing, slugs):
-            if not page:
-                failed += 1
-                continue
-            m = re.search(r"<title>([^<]+)</title>", page)
-            name = html.unescape(m.group(1)) if m else slug
-            name = re.sub(r"\s*\|.*$", "", name.replace("Frontiers |", "")).strip()
-            if not name.lower().startswith("frontiers"):
-                name = "Frontiers in " + slug.replace("-", " ").title()
-            for card in re.split(r'<article class="CardResearchTopic', page)[1:]:
-                link = re.search(r'href="(https://www\.frontiersin\.org/research-topics/(\d+)/[^"]+)"', card)
+        for slug, name, cards, complete in pool.map(journal, slugs):
+            if complete is None:
+                unread.append(slug)
+            elif complete:
+                names.add(name)
+            empty += not cards
+            for card in cards:
+                link = re.search(r'href="(https://www\.frontiersin\.org/research-topics/(\d+)/[^"]*)"', card)
                 title = re.search(r'CardResearchTopic__title">(.*?)</h2>', card, re.S)
-                if link and title and "Submission open" in card:
+                if link and title:
                     c = found.setdefault("fr" + link.group(2), {
                         "id": "fr" + link.group(2), "publisher": "Frontiers", "journals": [],
                         "title": html.unescape(re.sub(r"<[^>]+>", "", title.group(1))).strip(),
-                        "url": link.group(1)})
+                        "url": "https://www.frontiersin.org/research-topics/" + link.group(2)})
                     if name not in c["journals"]:
                         c["journals"].append(name)
+    if empty > len(slugs) / 2:
+        raise ValueError("most lists show no open topic")
 
     def detail(c):
         old = known.get(c["id"])
-        if fresh(old):
-            return {**old, "journals": c["journals"], "checked": TODAY.isoformat()}
-        page = fetch(c["url"])
+        page = None if fresh(old) else fetch(c["url"])          # only this page gives the deadline
+        if not page and old and (old.get("deadline") or "9") >= TODAY.isoformat():
+            more = [j for j in old["journals"] if j not in c["journals"] and j not in names]
+            return {**old, "url": c["url"], "journals": c["journals"] + more, "checked": TODAY.isoformat()}
         if page:
             text = plain(page)
-            m = re.search(r"Manuscript Submission Deadline([^|]{0,40})", text)
-            c["deadline"] = find_date(m.group(1)) if m else None
+            days = [find_date(x) for x in re.findall(r"Manuscript (?:Extension )?Submission Deadline([^|]{0,40})", text)]
+            c["deadline"] = max(filter(None, days), default=None)
+            if not c["deadline"] and "currently accepting articles, but is closing soon" in text:
+                c["soon"] = True                      # the deadline has passed, but the topic still takes papers
             body = text[text.find("|Background|"):] if "|Background|" in text else ""
             body = body.split("|Submit|")[0][:6000]
             kw = re.search(r"\|Keywords?:?\|([^|]{5,600})", text)
-            c["terms"] = terms(c["title"] + " " + (kw.group(1) + " " if kw else "") + body)
+            c["terms"] = terms(c["title"] + " " + (kw.group(1) + " " if kw else "") + body, 20)
             c["read"] = c["checked"] = TODAY.isoformat()
         return c
 
     with ThreadPoolExecutor(WORKERS) as pool:
         out = [c for c in pool.map(detail, found.values()) if c.get("checked")]
-    print(f"Frontiers: {len(out)} open topics from {len(slugs) - failed} of {len(slugs)} journals")
-    return out, failed < len(slugs) / 2
+    # Known topics that stand further down in lists not read to the end today.
+    out += [c for c in known.values() if c["id"].startswith("fr") and c["id"] not in found and current(c) and not names & set(c["journals"])]
+    return out, names, unread, len(slugs)
 
 
 # ---------------------------------------------------------------- Springer Nature
 def springer(pages, known):
     """A journal's list gives title, status and deadline of its collections, so it is read every time.
     The page of a call is read only once, for its topic words and the other journals that take part."""
-    found, failed = {}, []
+    found, names, failed = {}, {}, []
+    closed = STATE["closed"]      # collections that some lists show without a status and that were closed when last read
 
     def listing(job):
         url, n = job
@@ -161,6 +224,7 @@ def springer(pages, known):
         parts = [p.strip() for p in html.unescape(m.group(1)).split("|")] if m else []
         name = next((p for p in reversed(parts) if p and not re.search(
             r"collections|calls? for papers|springer|nature portfolio", p, re.I)), None)
+        names[url] = name
         site = "https://www.nature.com" if "nature.com" in url else "https://link.springer.com"
         for card in re.split(r"<article\b", page)[1:]:
             link = re.search(r'href="[^"]*/collections/([a-z]{8,12})"[^>]*>(.*?)</a>', card, re.S)
@@ -185,14 +249,22 @@ def springer(pages, known):
     def detail(c):
         old, about = known.get(c["id"]), c.pop("about", "")
         c["checked"] = TODAY.isoformat()
-        if c.get("open") and old and old.get("read") and old["title"] == c["title"]:
+        if not c.get("open") and c["id"] in closed and age(closed[c["id"]]) < 7 + zlib.crc32(c["id"].encode()) % 7:
+            return None
+        if c.get("open") and old and old["title"] == c["title"] and fresh({**old, "deadline": None}):       # the list gives the deadline
             c.update(terms=old["terms"], read=old["read"], journals=c["journals"] + [j for j in old["journals"] if j not in c["journals"]])
             return c
         page = fetch(c["url"], tries=1)
         text = plain(page[page.find("</h1>"):]) if page and "</h1>" in page else ""
+        if not page and old and old.get("terms") and (c.get("open") or current(old)):
+            seen = {} if not c.get("open") else {"checked": c["checked"], "deadline": c["deadline"]}
+            return {**old, **seen, "journals": c["journals"] + [j for j in old["journals"] if j not in c["journals"]]}
         if not c.get("open"):
             if not re.search(r"(?i)submission status\W+open|\|open for submissions", text[:300]):
+                if text:
+                    closed[c["id"]] = TODAY.isoformat()
                 return None
+            closed.pop(c["id"], None)
             due = re.search(r"(?i)deadline\W+([^|]+)", text[:300])
             c["deadline"] = find_date(due.group(1)) if due else None
         body = re.sub(r"(?i)this collection supports and amplifies.{0,250}?\.\|", "|", text)
@@ -216,20 +288,21 @@ def springer(pages, known):
         first = [(url, read(url, n, page)) for url, n, page in pool.map(listing, [(url, 1) for url in pages])]
         for got in pool.map(listing, [(url, n) for url, last in first for n in range(2, last + 1)]):
             read(*got)
+        # Known calls that no list shows today: their own page tells whether they are closed.
+        gone = [c for c in known.values() if c["id"].startswith("sn") and c["id"] not in found and current(c)]
+        if len(gone) <= 300:
+            for c in gone:
+                found[c["id"]] = {k: c[k] for k in ("id", "publisher", "title", "url")} | {"journals": list(c["journals"])}
         out = [c for c in pool.map(detail, found.values()) if c]
     for c in out:
         c.pop("open", None)
-    if failed:      # an unread list must not cost us the calls we already know
-        got = {c["id"] for c in out}
-        out += [c for c in known.values() if c["id"].startswith("sn") and c["id"] not in got]
-    print(f"Springer Nature: {len(out)} open collections from {len(pages) - len(set(failed))} of {len(pages)} lists")
-    return out, len(set(failed)) < len(pages) / 2
+    return out, {n for u, n in names.items() if n and u not in failed}, sorted(set(failed)), len(pages)
 
 
 # ---------------------------------------------------------------- Taylor & Francis
 def taylor(_, known):
     """The open list behind https://authorservices.taylorandfrancis.com/call-for-papers/ (also Routledge, Cogent, Dove)."""
-    out, complete = [], True
+    out, unread = [], []
     for kind in ("special_issues", "article_collections"):
         fields = ",".join(["id", "link"] + [f"{kind}._{kind}_{x}" for x in ("journal_title", "title", "copy", "deadline")])
         page = 1
@@ -238,7 +311,7 @@ def taylor(_, known):
             try:
                 rows = json.loads(text or "")
             except ValueError:
-                complete = False
+                unread.append(kind)
                 break
             for r in rows:
                 get = lambda x: next(iter(r[kind].get(f"_{kind}_{x}") or [""]), "")
@@ -251,8 +324,7 @@ def taylor(_, known):
             if len(rows) < 100:
                 break
             page += 1
-    print(f"Taylor & Francis: {len(out)} calls")
-    return out, complete and bool(out)
+    return out, {c["journals"][0] for c in out} if not unread else set(), unread, 2
 
 
 # ---------------------------------------------------------------- MDPI
@@ -282,15 +354,15 @@ def mdpi(slugs, known):
             time.sleep(0.3)
         return slug, out
 
-    found, failed = {}, []
+    found, names, failed = {}, set(), []
     with ThreadPoolExecutor(3) as pool:
         for slug, calls in pool.map(journal, slugs):
             if calls is None:
                 failed.append(slug)
             for c in calls or []:
                 found.setdefault(c["id"], c)
-    print(f"MDPI: {len(found)} open special issues from {len(slugs) - len(failed)} of {len(slugs)} journals" + (f" (not read: {', '.join(failed)})" if failed else ""))
-    return list(found.values()), len(failed) < len(slugs) / 2
+                names.add(c["journals"][0])
+    return list(found.values()), names, failed, len(slugs)
 
 
 # ---------------------------------------------------------------- Cambridge
@@ -299,7 +371,7 @@ def cambridge(slugs, known):
 
     def journal(slug):
         page = fetch(f"{host}/core/journals/{slug}/announcements/call-for-papers", tries=1)
-        if not page:
+        if page is None:                              # "" means that the journal has no page for calls at the moment
             return None
         out = []
         for block in page.split('<ul class="overview')[1:]:
@@ -325,7 +397,10 @@ def cambridge(slugs, known):
             return {**old, "checked": TODAY.isoformat()}
         if (c["deadline"] or "9") < TODAY.isoformat():
             return None
-        page = fetch(c["url"], tries=1) or ""
+        page = fetch(c["url"], tries=1)
+        if not page and old and (old.get("deadline") or "9") >= TODAY.isoformat():
+            return {**old, "checked": TODAY.isoformat()}
+        page = page or ""
         text = plain(page)
         text = text[text.rfind(c["title"][:40]):] if c["title"][:40] in text else ""
         dates = [d for d in (find_date(x) for x in re.findall(r"(?i)(?:deadline|submi\w+ (?:by|before|until|closes?|due)|closing date|no later than)[^.]{0,90}", text)) if d]
@@ -339,18 +414,16 @@ def cambridge(slugs, known):
     with ThreadPoolExecutor(WORKERS) as pool:
         lists = list(pool.map(journal, slugs))
         out = [c for c in pool.map(detail, [c for x in lists if x for c in x]) if c]
-    read = sum(x is not None for x in lists)
-    print(f"Cambridge: {len(out)} calls from {read} of {len(slugs)} journals")
-    return out, read > len(slugs) / 2
+    return out, {slugs[s] for s, x in zip(slugs, lists) if x is not None}, [s for s, x in zip(slugs, lists) if x is None], len(slugs)
 
 
 # ---------------------------------------------------------------- JMIR
 def jmir(hosts, known):
-    found, failed = {}, 0
+    found, failed = {}, []
     for host in hosts:
         page = fetch(f"https://{host}/announcements", tries=1)
         if not page:
-            failed += 1
+            failed.append(host)
             continue
         for m in re.finditer(r'href="/announcements/(\d+)"[^>]*>([^<]{10,})<', page):
             title, day = clean(m.group(2)), re.search(r"20\d\d-\d\d-\d\d", page[m.end():m.end() + 1500])
@@ -358,13 +431,21 @@ def jmir(hosts, known):
                 found.setdefault(m.group(1), {"id": "jm" + m.group(1), "publisher": "JMIR Publications", "journals": [], "title": title,
                                               "url": f"https://{host}/announcements/{m.group(1)}", "posted": day.group(0)})
 
+    # Lists show the 20 newest announcements only. Older calls that are still open are kept by asking their own page.
+    listed = {c["id"] for c in found.values()}
+    for c in known.values():
+        if c["id"].startswith("jm") and current(c):
+            found.setdefault(c["id"][2:], {k: c.get(k) for k in ("id", "publisher", "journals", "title", "url")} | {"posted": c.get("posted") or c["read"]})
+
     def detail(c):
         old = known.get(c["id"])
-        if fresh(old):
-            return {**old, "checked": TODAY.isoformat()}
+        if fresh(old) and c["id"] in listed:
+            return {**old, "posted": c["posted"], "checked": TODAY.isoformat()}
         page = fetch(c["url"], tries=1)
-        if not page:
+        if page == "":
             return None
+        if not page:
+            return {**old, **({"checked": TODAY.isoformat()} if c["id"] in listed else {})} if old and (old.get("deadline") or "9") >= TODAY.isoformat() else None
         text = plain(page)
         m = re.match(r"\W*([^|]*?) - ", text)
         c["journals"] = [m.group(1).strip()] if m else []
@@ -374,15 +455,13 @@ def jmir(hosts, known):
         # Calls without a deadline count as open for one year after they were posted.
         if not c["journals"] or not c["deadline"] and (TODAY - dt.date.fromisoformat(c["posted"])).days > 365:
             return None
-        del c["posted"]
         c["terms"] = terms(c["title"] + " " + text.split("How to Submit")[0][:5000], 20)
         c["read"] = c["checked"] = TODAY.isoformat()
         return c
 
     with ThreadPoolExecutor(WORKERS) as pool:
         out = [c for c in pool.map(detail, found.values()) if c]
-    print(f"JMIR: {len(out)} calls from {len(hosts) - failed} of {len(hosts)} journals")
-    return out, failed < len(hosts) / 2
+    return out, {j for c in out for j in c["journals"]} if not failed else set(), failed, len(hosts)
 
 
 # ---------------------------------------------------------------- McMaster
@@ -395,7 +474,7 @@ def mcmaster(address, known):
     """Calls on aging research, collected by hand by the McMaster Institute for Research on Aging."""
     page = fetch(address)
     if not page:
-        return [], False
+        return [], set(), [address], 1
     text = re.sub(r"<(script|style|svg|noscript)\b.*?</\1>", " ", page, flags=re.S | re.I)
     text = plain(re.sub(r'<a\b[^>]*href="([^"]+)"[^>]*>', r"| @@\1 |", text))
     listed = find_date((re.search(r"Last updated:?([^|]{0,40})", text) or [None, ""])[1]) or TODAY.isoformat()
@@ -433,64 +512,134 @@ def mcmaster(address, known):
         if any(c is not x and c["title"] == x["title"] and c["journals"] == x["journals"] and c["url"] != x["url"] for x in out) \
                 and " " in words and not set(words.split()) & set(re.findall(r"[a-z]{4,}", c["title"].lower())):
             c["title"] = words[:1].upper() + words[1:]
-    print(f"McMaster aging list: {len(out)} calls, updated there on {listed}")
-    return out, bool(out)
+    return out, set(), [], 1
+
+
+# ---------------------------------------------------------------- putting it together
+SOURCES = [("Frontiers", frontiers, "frontiers"), ("Springer Nature", springer, "springer_nature"), ("Taylor & Francis", taylor, None),
+           ("MDPI", mdpi, "mdpi"), ("Cambridge University Press", cambridge, "cambridge"), ("JMIR Publications", jmir, "jmir"),
+           ("McMaster aging list", mcmaster, "mcmaster")]
+STATE = {"unread": {}, "closed": {}}      # data/calls_state.json: lists without an answer, and closed collections
+
+
+def own(c):
+    return "McMaster aging list" if str(c.get("via", "")).startswith("the McMaster") else c["publisher"]
+
+
+def merge(label, got, names, unread, total, old):
+    """Adds the known calls that today's reading says nothing about. Returns all calls and whether the reading can be trusted."""
+    ids = {c["id"] for c in got}
+    known = [c for c in old if own(c) == label and not c.get("manual") and current(c)]
+    # A changed page can look like a page without calls. Such a reading must not empty the list.
+    # Less than half is believed only after a month, no calls at all never while known ones are left.
+    recent = sum(age(c["checked"]) <= 30 for c in known)
+    trusted = len(unread) < max(1, total / 2) and (bool(got) or len(known) < 3) and (len(got) >= recent / 2 or recent < 20)
+    count = Counter(key(j) for c in known if age(c["checked"]) <= 14 for j in c["journals"][:1])
+    here = {key(j) for c in got for j in c["journals"]}
+    read = {key(j) for j in names}
+    read -= {j for j, n in count.items() if n >= 8 and j not in here}
+    if not trusted:
+        lost = [c for c in known if c["id"] not in ids]
+    elif unread or any(j not in here for j, n in count.items() if n >= 8):
+        lost = [c for c in known if c["id"] not in ids and not any(key(j) in read for j in c["journals"])]
+    else:
+        lost = []
+    print(f"{label}: {len(got)} open calls from {total - len(unread)} of {total} lists" + (f", {len(lost)} kept from earlier" if lost else "")
+          + ("" if trusted else ". TOO FEW, the earlier list is kept") + (f" (not read: {', '.join(unread[:8])}{' and more' if len(unread) > 8 else ''})" if unread else ""))
+    return got + lost, trusted
+
+
+def load():
+    file = json.loads((DATA / "calls.json").read_text())
+    for c in file["calls"]:       # calls confirmed on the day of the last reading carry no date of their own
+        c.setdefault("checked", file["status"].get(own(c)) or file["updated"])
+    path = DATA / "calls_state.json"
+    if path.exists():
+        STATE.update(json.loads(path.read_text()))
+    return file
+
+
+def check():
+    """What needs a person. The daily job runs this on Mondays; a message makes it fail, and GitHub then sends an e-mail."""
+    file, notes = load(), []
+    for label, _, _ in SOURCES:
+        last = file["status"].get(label)
+        if not last or age(last) > 3:
+            notes.append(f"{label} has not been read completely since {last}. Its page may have changed: see tools/update_calls.py.")
+    for label, lists in STATE["unread"].items():
+        dead = [x for x, day in lists.items() if 14 < age(day) <= 28]
+        if dead:
+            notes.append(f"{label}: no answer from these lists for more than two weeks. Correct or remove them in data/sources.json: {', '.join(dead)}")
+    by_hand = [c for c in json.loads((DATA / "manual_calls.json").read_text()) if (c.get("deadline") or "9") >= TODAY.isoformat()]
+    late = [c for c in by_hand if 0 <= KEEP_DAYS[bool(c.get("deadline"))] - age(c["checked"]) < 14]
+    if late:
+        notes.append(f"{len(late)} of the {len(by_hand)} calls added by hand disappear within two weeks, because nobody has checked them since {min(c['checked'] for c in late)}. "
+                     "Look them up, then correct the dates under \"checked\" in data/manual_calls.json.")
+    print("\n".join(notes) or "Everything is up to date.")
+    return 1 if notes else 0
 
 
 def main():
-    only = set(a.lower() for a in sys.argv[1:])
-    src = json.loads((DATA / "sources.json").read_text())
-    path = DATA / "calls.json"
-    old = json.loads(path.read_text())["calls"] if path.exists() else []
+    args = {a.lower() for a in sys.argv[1:]}
+    if "--check" in args:
+        sys.exit(check())
+    src, file = json.loads((DATA / "sources.json").read_text()), load()
+    old, status, today = file["calls"], dict(file["status"]), TODAY.isoformat()
     known = {c["id"]: c for c in old}
-    manual = json.loads((DATA / "manual_calls.json").read_text())
-    jobs = [("Frontiers", frontiers, src["frontiers"]),
-            ("Springer Nature", springer, src["springer_nature"]),
-            ("Taylor & Francis", taylor, None),
-            ("MDPI", mdpi, src["mdpi"]),
-            ("Cambridge University Press", cambridge, src["cambridge"]),
-            ("JMIR Publications", jmir, src["jmir"]),
-            ("McMaster aging list", mcmaster, src["mcmaster"])]
-    calls, status = {}, {}
-    prev = json.loads(path.read_text()).get("status", {}) if path.exists() else {}
-    own = lambda c: "McMaster aging list" if str(c.get("via", "")).startswith("the McMaster") else c["publisher"]
+    short = lambda label: label.split()[0].lower()
+    if "--missing" in args:
+        args = {short(label) for label, _, _ in SOURCES if status.get(label) != today or today in STATE["unread"].get(label, {}).values()}
+        if not args:
+            sys.exit(print("All publishers were already read today."))
+    jobs = [s for s in SOURCES if not args or short(s[0]) in args]
+
     def collect(job):
-        label, run, arg = job
-        if only and label.split()[0].lower() not in only:
-            return label, [], False
+        label, run, name = job
         try:
-            return (label, *run(arg, known))
+            return run(src.get(name), known)
         except Exception as e:                        # a changed page must not cost us the other publishers
-            print(f"{label}: failed, keeping the earlier list ({type(e).__name__}: {e})")
-            return label, [], False
+            print(f"{label}: failed ({type(e).__name__}: {e})")
+            return [], set(), ["all"], 1
 
     # Every publisher has its own site, so they can be read at the same time.
     with ThreadPoolExecutor(len(jobs)) as pool:
-        results = list(pool.map(collect, jobs))
-    for label, got, ok in results:
-        if not ok:      # not reached, or not asked for: keep what we had
-            got = got + [c for c in old if own(c) == label and not c.get("manual")
-                         and c["id"] not in {g["id"] for g in got}]
-        status[label] = TODAY.isoformat() if ok else prev.get(label)
+        results = dict(zip([j[0] for j in jobs], pool.map(collect, jobs)))
+    calls, trusted = {}, 0
+    for label, _, _ in SOURCES:
+        if label not in results:                      # not asked for: keep what we had
+            calls.update({c["id"]: c for c in old if own(c) == label and not c.get("manual")})
+            continue
+        got, ok = merge(label, *results[label], old)
         calls.update({c["id"]: c for c in got})
-    for c in manual:
+        before = STATE["unread"].get(label, {})
+        STATE["unread"][label] = {x: before.get(x, today) for x in results[label][2]}
+        if ok:
+            status[label], trusted = today, trusted + 1
+    if not trusted:
+        sys.exit("No publisher could be read. Nothing was changed.")
+    for c in json.loads((DATA / "manual_calls.json").read_text()):
         calls[c["id"]] = {**c, "manual": True, "terms": terms(c["title"] + " " + c.get("about", ""))}
     # The same call can come from several places: the publisher's own list wins, then McMaster, then entries added by hand.
     order = lambda c: 0 if not c.get("manual") and not c.get("via") else 1 if c.get("confirmed") or not c.get("manual") else 2
-    key = lambda t: re.sub(r"[^a-z0-9]+", "", t.lower())
     live, urls, titles = [], set(), set()
     for c in sorted(calls.values(), key=order):
-        if (c.get("deadline") or "9999") < TODAY.isoformat() or not c.get("journals"):
+        if not current(c) or not c.get("journals"):
             continue
         url, title = c["url"].split("?")[0].rstrip("/"), (key(c["title"]), key(c["journals"][0]))
+        url = re.sub(r"(frontiersin\.org/research-topics/\d+)/.*", r"\1", url)
         if title in titles or order(c) and url in urls and not c.get("list_page"):
             continue
         urls.add(url)
         titles.add(title)
         live.append(c)
     live.sort(key=lambda c: (c["publisher"], c.get("deadline") or "9999", c["id"]))
-    rows = ",\n".join(json.dumps(c, ensure_ascii=False, separators=(",", ":")) for c in live)
-    path.write_text('{"updated":"%s","status":%s,"calls":[\n%s\n]}\n' % (TODAY.isoformat(), json.dumps(status), rows))
+    ids = {c["id"] for c in live}
+    print(f"New: {len(ids - set(known))}, gone: {len(set(known) - ids)}")
+    rows = ",\n".join(json.dumps({k: v for k, v in c.items() if k != "checked" or c.get("manual") or v != status.get(own(c))},
+                                 ensure_ascii=False, separators=(",", ":")) for c in live)
+    (DATA / "calls.json").write_text('{"updated":"%s","status":%s,"calls":[\n%s\n]}\n' % (today, json.dumps(status), rows))
+    STATE["closed"] = {k: v for k, v in sorted(STATE["closed"].items()) if age(v) < 14}
+    (DATA / "calls_state.json").write_text(json.dumps(STATE, indent=0, ensure_ascii=False) + "\n")
     print(f"Saved {len(live)} open calls: " + ", ".join(f"{p} {n}" for p, n in Counter(c["publisher"] for c in live).most_common()))
 
 
