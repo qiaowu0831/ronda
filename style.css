@@ -125,7 +125,7 @@ article small{display:block;font-size:15px;color:var(--soft)}
 .open{margin:14px 0 0;padding:18px 20px 16px;background:var(--panel);border-radius:14px}.open h3{font-size:16px;font-weight:400}.open small{display:block;font-size:15px;color:var(--soft)}.open button{margin:10px 0 0;font-size:15px}
 details{font-size:15px;margin-top:9px}summary{cursor:pointer;color:var(--soft);width:max-content;max-width:100%;list-style:none;text-decoration:underline;text-decoration-color:var(--line)}summary::-webkit-details-marker{display:none}summary:hover{color:var(--ink)}
 details h4{font-weight:400;font-size:15px;margin:12px 0 2px}
-details ul{margin:0;padding:0;list-style:none}details li{margin:5px 0}
+details ul{margin:0;padding:0 0 0 17px;list-style:disc}details li{margin:6px 0;padding-left:2px}details li::marker{color:var(--soft)}
 .links{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:12px}
 .calls{list-style:none;padding:0;margin:14px 0 0}.calls li{padding:16px 0;border-top:1px solid var(--line)}.calls small{display:block;font-size:15px;color:var(--soft)}
 .tools{display:flex;flex-wrap:wrap;gap:10px 22px;margin:26px 0 0;font-size:15px;color:var(--soft);align-items:center}
