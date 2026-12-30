@@ -160,6 +160,31 @@ class Rules(unittest.TestCase):
         self.run_on(50, "--check")
         self.assertIn("1 of the 1 calls added by hand", self.out)
 
+    def test_journals_with_another_name(self):
+        """The page has to find the journal of every call, also if data/journals.json writes its name differently."""
+        self.write("journals", {"journals": [
+            [1, "The Journals of Gerontology Series A", "1079-5006 1758-535X", 3.4, "", "Oxford University Press"],
+            [2, "Parenting", "1529-5192", 2.0, "", "Taylor & Francis"], [3, "Women\u2019s Studies", "1225-7214", 0.1, "", "Korea Women's Development Institute"],
+            [4, "Applied Statistics", "1111-1111", 1.0, "", "Taylor & Francis"], [5, "Nutrients", "2072-6643", 5.0, "", "Multidisciplinary Digital Publishing Institute"],
+            [6, "Environmental Technology & Innovation", "2352-1864", 7.0, "", "Elsevier BV"], [7, "Sozial", "3333-3333", 1.0, "", "Other"]]})
+        a, own = "The Journals of Gerontology, Series A: Biological Sciences and Medical Sciences", "Applied Statistics: Data Science"
+        calls = [call(1, "Oxford University Press", a), call(2, "Taylor & Francis", "Parenting: Science and Practice"), call(3, "Taylor & Francis", "Women's Studies"),
+                 call(4, "Taylor & Francis", own), call(5), call(6, "Taylor & Francis", "Environmental Technology"), call(7, "Taylor & Francis", "Social Work")]
+        crossref, asked = {a: {"1758-535X"}, "Women's Studies": {"0049-7878"}, own: {"2222-2222"}}, []
+        ask = lambda name: asked.append(name) or crossref.get(name, set())
+        with mock.patch.object(u, "issns_of", ask):
+            links = u.link_names(calls, {})
+            self.assertEqual(links, {a: 1, "Parenting: Science and Practice": 2, "Women's Studies": 0})
+            self.assertEqual(sorted(asked), sorted([a, "Parenting: Science and Practice", "Women's Studies", own, "Environmental Technology"]))
+            asked.clear()
+            self.assertEqual(u.link_names(calls, {}), links)            # known names are not asked again
+            self.assertEqual(asked, [])
+            self.assertEqual(u.link_names(calls, {own: 4})[own], 4)      # a person can overrule it
+        with mock.patch.object(u, "issns_of", lambda name: None):         # Crossref does not answer
+            u.STATE["names"] = {}
+            self.assertEqual(u.link_names(calls[:3] + calls[4:], {}), {a: 1, "Parenting: Science and Practice": 2})
+            self.assertEqual(u.STATE["names"], {})
+
     def test_silent_site_is_left_alone(self):
         with mock.patch.object(u.urllib.request, "urlopen", side_effect=TimeoutError("no answer")) as ask, \
                 mock.patch.object(u.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):

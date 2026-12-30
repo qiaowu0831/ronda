@@ -12,7 +12,7 @@ Entries added by hand live in data/manual_calls.json.
 A call leaves the list when its deadline passes, when its journal no longer lists it,
 or when nobody has confirmed it for too long (KEEP_DAYS, the same rule as in engine.js).
 """
-import datetime as dt, gzip, html, json, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
+import datetime as dt, gzip, html, json, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -549,6 +549,90 @@ def merge(label, got, names, unread, total, old):
     return got + lost, trusted
 
 
+# The same journal can have different names here and in data/journals.json ("The Journals of Gerontology, Series A: Biological Sciences
+# and Medical Sciences" and "The Journals of Gerontology Series A"), and two journals can share a name. The page would then show a call
+# without its journal, or at the wrong one. Doubtful names are looked up by ISSN at Crossref, once a year. The result is saved as "names"
+# in calls.json: the number of the journal in data/journals.json, or 0 if it is not in there. "names" in data/sources.json overrules it.
+def plain_name(name):
+    name = re.sub(r"(?i)^the ", "", re.sub(r"\(.*?\)", "", name)).replace("&", "and")
+    return "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c)).lower().strip()
+
+
+def name_key(name):
+    """Keep in step with nameKey() in engine.js."""
+    return re.sub(r"[^a-z0-9]", "", plain_name(name))
+
+
+def longer(a, b):
+    """0: neither name is the other one with something added. 1: one is. 2: what was added is a subtitle, as in "Parenting: Science and Practice"."""
+    long, short = sorted((plain_name(a), plain_name(b)), key=len, reverse=True)
+    words = re.findall(r"[a-z0-9]+", short)
+    m = words and re.match(r"[^a-z0-9]*" + r"[^a-z0-9]+".join(words) + r"([^a-z0-9]+)[a-z0-9]", long)
+    return 0 if not m else 2 if re.search(r"[:,/\u2013\u2014-]", m[1]) else 1
+
+
+def issns_of(name):
+    """The ISSNs that Crossref knows for a journal of exactly this name. None without an answer."""
+    url = "https://api.crossref.org/works?" + urllib.parse.urlencode(
+        {"query.container-title": name, "filter": "type:journal-article", "rows": 40, "select": "container-title,ISSN"})
+    try:
+        items = json.loads(fetch(url))["message"]["items"]
+    except Exception:
+        return None
+    return {i for x in items if any(name_key(html.unescape(t)) == name_key(name) for t in x.get("container-title") or []) for i in x.get("ISSN") or []}
+
+
+def owner_key(publisher):
+    p = (publisher or "").lower()
+    for house, names in {"springer": "springer|nature|biomed central|palgrave|adis|birkh|pleiades", "taylor": "taylor|routledge|cogent|dove|informa|landes", "elsevier": "elsevier|cell press", "mdpi": "mdpi|multidisciplinary digital"}.items():
+        if re.search(names, p):
+            return house
+    return re.sub(r"[^a-z]", "", p)[:4]
+
+
+def link_names(calls, by_hand, most=60):
+    """{name in a call: number in data/journals.json, or 0} for all names that the page cannot match by itself."""
+    path = DATA / "journals.json"
+    if not path.exists():
+        return {}
+    table, same, known, links, asked = json.loads(path.read_text())["journals"], {}, STATE.setdefault("names", {}), {}, 0
+    for r in table:
+        same.setdefault(name_key(r[1]), []).append(r)
+    same.pop("", None)
+    owners = {j: c["publisher"] for c in calls for j in c["journals"]}
+    for name in sorted(owners):
+        k, house = name_key(name), owner_key(owners[name])
+        exact = same.get(k, [])
+        if name in by_hand:
+            links[name] = by_hand[name]
+            continue
+        if len(exact) == 1 and owner_key(exact[0][5]) == house:
+            continue
+        # A longer or shorter form of the same name, such as one with a subtitle.
+        near = exact or [r for x, rows in same.items() if x[:5] == k[:5] for r in rows if longer(name, r[1]) > (min(len(x), len(k)) < 8)]
+        if not near:
+            continue
+        if name not in known or age(known[name][1]) > 365 or known[name][0] and not any(r[0] == known[name][0] for r in near):
+            if asked == most:
+                continue
+            asked += 1
+            found = issns_of(name)
+            hit = [r[0] for r in near if found and found & set(r[2].split())]
+            # Crossref does not know the name, or did not answer: the same publisher and nothing but a subtitle more is enough.
+            guess = [r[0] for r in near if owner_key(r[5]) == house and longer(name, r[1]) == 2] if not found else []
+            number = (hit or (guess if len(guess) == 1 else []) or [exact[0][0] if exact and not found else 0])[0]
+            if found is None:
+                links[name] = number        # asked again tomorrow
+                continue
+            known[name] = [number, TODAY.isoformat()]
+        links[name] = known[name][0]
+    for name in set(known) - set(owners):
+        if age(known[name][1]) > 365:
+            del known[name]
+    normal = lambda name: (same.get(name_key(name)) or [[0]])[0][0]
+    return {name: n for name, n in links.items() if n != normal(name)}
+
+
 def load():
     file = json.loads((DATA / "calls.json").read_text())
     for c in file["calls"]:       # calls confirmed on the day of the last reading carry no date of their own
@@ -637,7 +721,10 @@ def main():
     print(f"New: {len(ids - set(known))}, gone: {len(set(known) - ids)}")
     rows = ",\n".join(json.dumps({k: v for k, v in c.items() if k != "checked" or c.get("manual") or v != status.get(own(c))},
                                  ensure_ascii=False, separators=(",", ":")) for c in live)
-    (DATA / "calls.json").write_text('{"updated":"%s","status":%s,"calls":[\n%s\n]}\n' % (today, json.dumps(status), rows))
+    names = link_names(live, src.get("names", {}))
+    if names:
+        print("Journals with another name in data/journals.json: " + ", ".join(f"{k} ({v or 'not in the list'})" for k, v in names.items()))
+    (DATA / "calls.json").write_text('{"updated":"%s","status":%s,"names":%s,"calls":[\n%s\n]}\n' % (today, json.dumps(status), json.dumps(names, ensure_ascii=False), rows))
     STATE["closed"] = {k: v for k, v in sorted(STATE["closed"].items()) if age(v) < 14}
     (DATA / "calls_state.json").write_text(json.dumps(STATE, indent=0, ensure_ascii=False) + "\n")
     print(f"Saved {len(live)} open calls: " + ", ".join(f"{p} {n}" for p, n in Counter(c["publisher"] for c in live).most_common()))
