@@ -31,7 +31,8 @@ status open closed deadline ongoing springer nature frontiers participating cont
 taylor francis routledge cogent dove jmir mdpi cambridge oxford wiley elsevier sage invite invites invited seek seeks seeking especially
 particularly inviting calling cordially editor-in-chief including related relevant interest interested contact email please information researchers scholars manuscript's possible
 cookie cookies content update legal cancel location account publications visit full theme themed
-https http www html gmail outlook mailto please deadline january february march april june july august september october november december""".split())
+https http www html gmail outlook mailto please deadline january february march april june july august september october november december
+topical grouped instead submitted published publication applies here dedicated chief creates curated anniversary celebrate""".split())
 MONTHS = {m: i for i, m in enumerate(
     "january february march april may june july august september october november december".split(), 1)}
 
