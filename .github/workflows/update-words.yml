@@ -3,6 +3,7 @@ name: Rebuild journal word profiles
 on:
   schedule:
     - cron: "41 2 3 * *"   # on the third of every month, 02:41 UTC
+    - cron: "41 2 5 * *"   # second chance on the fifth, because GitHub sometimes skips a start
   workflow_dispatch:
 
 permissions:
@@ -16,9 +17,20 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: See if this was already done
+        id: check
+        run: |
+          last=$(head -c 60 data/words.json | grep -o '[0-9]*-[0-9]*-[0-9]*' | head -1)
+          since=$(date -u -d '2 days ago' +%F)
+          if [ "${{ github.event_name }}" = schedule ] && [[ ! "$last" < "$since" ]]; then
+            echo "Already updated on $last."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Read recent titles of every journal
+        if: steps.check.outputs.skip != 'true'
         run: python3 tools/update_words.py
       - name: Save the new profiles
+        if: steps.check.outputs.skip != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
