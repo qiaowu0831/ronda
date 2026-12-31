@@ -28,7 +28,7 @@ jobs:
           fi
       - name: Refresh the journal table
         if: steps.check.outputs.skip != 'true'
-        run: python3 tools/update_journals.py 600
+        run: python3 tools/update_journals.py
         env:
           OPENALEX_KEY: ${{ secrets.OPENALEX_KEY }}   # optional, set under Settings > Secrets
       - name: Find the newest covers
@@ -39,7 +39,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/journals.json data/covers.json
+          git add data/journals.json data/articles.json data/covers.json
           git diff --cached --quiet && exit 0
           git commit -m "Update journal table and covers"
           for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 10; done; exit 1
