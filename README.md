@@ -84,7 +84,7 @@ The earlier method also hid every call below a fixed limit, which left only 24% 
 
 The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
 
-**Impact is an estimate.** Official Journal Impact Factors are licensed. `tools/update_journals.py` explains the calculation. In a check against the published figures of 120 MDPI and Frontiers journals on 29 December 2026, the typical error was 12%, and 67% of the journals were within 20%. The 18 journals in education, the social sciences, psychology and related fields were much less accurate: nearly all were too high, typically by a factor of 1.8 and at most by a factor of 2.9. The other 102 journals had a typical error of 11%. Some highly cited journals are underestimated, so everything above 20 is shown as "20+".
+**Recent impact is an estimate.** Official Journal Impact Factors are licensed. Ronda uses the same formula with open data: the citations of one year to everything a journal published in the two years before, divided by its articles and reviews of these two years. `tools/update_journals.py` explains the details. On 31 December 2026 the estimate was compared with the figures that 522 journals state on their own pages (340 of Springer Nature, 133 of MDPI, 49 others, mostly of Cambridge), each journal without using its own figure. The typical difference was 9%, 76% were within 20%, and 97% were less than 1.5 times too high or too low. The 49 other journals were less accurate, with a typical difference of 18%. Publishers such as Elsevier, Wiley and Oxford were not checked. Everything above 20 is shown as "20+".
 
 ## What is updated, and how
 
@@ -92,8 +92,10 @@ The weights were chosen with the help of these papers, so results for new papers
 |---|---|---|---|
 | `data/calls.json` | open calls | `tools/update_calls.py` | every day |
 | `data/calls_state.json` | lists that did not answer, and collections known to be closed | `tools/update_calls.py` | every day |
-| `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, with 600 impact values rechecked each time |
-| `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals, each again after two weeks |
+| `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, impact once a year from June on |
+| `data/first.json` | the journals Ronda started with, mostly biomedical; every update takes them first | by hand | never |
+| `data/impact_2025.json` | citation data of 2025, needed until June 2027 | by hand | never |
+| `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals; the first journals again after two weeks, the others after four |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
 | `data/related.json` | which words belong together | `tools/update_related.py` | by hand, every year or two |

@@ -63,7 +63,7 @@
     const line = (name, value) => value ? [el("dt", null, name), el("dd", null, value)] : [];
     box.replaceChildren(cover || "", el("div.in", null, el("h2", { id: "dj-name" }, card.label),
       card.name && !same(card.label) ? el("p.hint", null, card.name) : null,
-      el("dl", null, line("Scope", card.scope), line("Since", String(card.since)), line("Cover", card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line("Impact", j && (j.impact >= 20 ? "20+" : `about ${about(j.impact)}`)), line("Publisher", j && j.publisher),
+      el("dl", null, line("Scope", card.scope), line("Since", String(card.since)), line("Cover", card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line("Recent impact", j && (j.impact >= 20 ? "20+" : `about ${about(j.impact)}`)), line("Publisher", j && j.publisher),
         line("Fee", j && j.apc ? `up to $${j.apc.toLocaleString("en-US")} for open access` : ""), line("Open calls", calls.length ? el("span", null, calls.slice(0, 3).flatMap((c, i) => [i ? el("br") : null, link(c.title, c.url)])) : "")),
       el("div.row", null, j && safeUrl(j.home) ? link("Journal website", j.home, "a.solid") : el("span"), el("button.text", { type: "button", onclick: () => box.close() }, "Close"))));
     box.showModal();
@@ -433,7 +433,7 @@
             safeUrl(r.home) ? link("Journal website", r.home) : null,
             link("Aims and scope", webSearch(`"${r.name}" journal aims and scope`)),
             link("Search open calls", webSearch(`"${r.name}" call for papers special issue ${new Date().getFullYear()} ${new Date().getFullYear() + 1}`))))),
-      el("div.num", null, el("b", null, about(r.impact)), el("small", null, "impact"),
+      el("div.num", null, el("b", null, about(r.impact)), el("small", null, "recent impact"),
         el("div.meter", { role: "img", "aria-label": `Match ${match} of 100` }, el("i", { style: `width:${match}%` })), el("small", null, `match ${match}`)));
     shown.set(r.id, { node, args: [i, place] });
     return node;
@@ -450,7 +450,7 @@
   function csv() {
     // A leading apostrophe stops spreadsheet programs from running text as a formula.
     const q = v => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-    const head = ["Rank", "Journal", "Kind", "Impact group", "Estimated impact", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
+    const head = ["Rank", "Journal", "Kind", "Impact group", "Recent impact (estimate)", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
     const body = listed().map((r, i) => [i + 1, r.name, r.wide ? "Interdisciplinary" : "Specialized", TIERS[r.tier][0], about(r.impact), Math.round(r.relative * 100), r.publisher, r.similar.length, r.group.length, r.citedCount, r.calls[0]?.title, r.calls[0]?.deadline, r.home]);
     const url = URL.createObjectURL(new Blob(["\ufeff" + [head, ...body].map(x => x.map(q).join(",")).join("\r\n")], { type: "text/csv" }));
     el("a", { href: url, download: "ronda-journals.csv" }).click();
