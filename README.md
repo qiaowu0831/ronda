@@ -63,13 +63,24 @@ Published papers were entered without telling Ronda where they appeared. The tab
 | 259 papers with free full text, search used until 30 December 2026 | title and abstract | 32% | 46% | 56% |
 | same papers and search | whole manuscript | 32% | 47% | 58% |
 
-On 31 December 2026, 307 papers were used to test the step from 4,147 to 10,369 journals (title and abstract, papers found among the first 5, 10 and 20):
+On 31 December 2026, 307 papers were used to test the step from 4,147 to 10,369 journals. The same papers were then given to JANE (title and abstract):
 
-| Test papers | 4,147 journals | 10,369 journals |
-|---|---|---|
-| 127 from journals in the priority fields | 65, 75, 85 | 65, 75, 85 |
-| 93 others by researchers of one institute for psychology and human development | 16, 22, 26 | 20, 30, 35 |
-| 87 others | 33, 48, 52 | 35, 46, 49 |
+| Test papers | Tool | Top 5 | Top 10 |
+|---|---|---|---|
+| 127 from journals in the priority fields | Ronda, 4,147 journals | 51% | 59% |
+|  | Ronda, 10,369 journals | 51% | 59% |
+|  | JANE | 35% | 41% |
+| 93 others by researchers of one institute for psychology and human development | Ronda, 4,147 journals | 17% | 24% |
+|  | Ronda, 10,369 journals | 22% | 32% |
+|  | JANE | 14% | 17% |
+| 87 others | Ronda, 4,147 journals | 38% | 55% |
+|  | Ronda, 10,369 journals | 40% | 53% |
+|  | JANE | 25% | 37% |
+| All 307 | Ronda, 4,147 journals | 37% | 47% |
+|  | Ronda, 10,369 journals | 39% | 49% |
+|  | JANE | 26% | 33% |
+
+JANE knew 209 of the papers, so each paper itself was taken out of its results, as in Ronda's. JANE was limited to Ronda's journals and each journal was ranked among its own kind, as in Ronda. As shown on its website, JANE reached 22% and 27%. It covers only PubMed. For the 225 papers from journals in PubMed, Ronda reached 48% and 60%, JANE 35% and 44%. 25 of the papers are from the 22 interdisciplinary journals, which are easier to find.
 
 The size of the handicap was chosen with these papers, so results for new papers may differ a little.
 
