@@ -51,8 +51,8 @@ const Engine = (() => {
   let topicNames = {}, wide = [];
   function setJournals(data) {
     topicNames = data.topics;
-    for (const [id, name, issn, impact, checked, publisher, home, apc, doaj, topics] of data.journals) {
-      journals.set(id, { id, name, issns: issns(issn), impact, publisher, home, apc, doaj: !!doaj, topics });
+    for (const [id, name, issn, impact, checked, publisher, home, apc, doaj, topics, , late = 0] of data.journals) {
+      journals.set(id, { id, name, issns: issns(issn), impact, publisher, home, apc, doaj: !!doaj, topics, late });   // late: handicap of journals that were added later
       for (const i of issns(issn)) byIssn.set(i, id);
     }
     const names = new Map([...journals.values()].map(j => [j.name, j]));
@@ -537,7 +537,7 @@ const Engine = (() => {
       const open = (callsBy.get(id) || []).sort((a, b) => b.match - a.match);
       (j.wide ? across : reason && !reviews ? special : rest).push({
         id, name: j.name, publisher: j.publisher, impact: j.impact, fit, close: content >= CLOSE, reviews, wide: !!j.wide, reason, few: j.name === FEW,
-        score: fit + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
+        late: j.late, score: fit - j.late + IMPACT_MAX * aim * aim * Math.min(1, Math.log1p(j.impact) / Math.log(31)) + (open.length && open[0].close ? W.call * Math.min(1, open[0].match * 2.5) : 0),
         similar: state.similar.get(id) || [], group: groupBy.get(id) || [], citedCount: state.cited.get(id) || 0,
         recent: recent.get(id) || [], topics: j.topics.map(t => topicNames[t]), calls: open, doaj: j.doaj, apc: j.apc, home: j.home
       });
@@ -560,7 +560,7 @@ const Engine = (() => {
     const shown = l => l.filter(r => !r.weak && r.impact >= minImpact || !rest.push(r)).sort((a, b) => b.reason - a.reason || b.score - a.score), lists = { special: shown(special), wide: shown(across) }, tiers = {};
     for (const t of ["ambitious", "realistic", "safe"]) {
       const l = [...lists.special, ...lists.wide].filter(r => r.tier === t && r.reason && r.relative >= LEAST), size = r => Math.log(r.impact + 0.3);
-      const low = Math.min(...l.map(size)), range = Math.max(...l.map(size)) - low || 1, value = r => TIER.impact * (size(r) - low) / range + TIER.match * r.relative;
+      const low = Math.min(...l.map(size)), range = Math.max(...l.map(size)) - low || 1, value = r => TIER.impact * (size(r) - low) / range + TIER.match * (r.relative - r.late / best);
       tiers[t] = l.sort((a, b) => value(b) - value(a));
     }
     return { ...lists, tiers, rest, typical };

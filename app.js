@@ -348,7 +348,7 @@
     const found = Engine.findJournals(wanted), some = found.slice(0, limit), weak = new Map(rest.map(r => [r.id, r]));
     const one = j => {
       const list = j.wide ? wide : special, i = list.findIndex(r => r.id === j.id), r = i < 0 ? weak.get(j.id) : list[i];
-      if (i >= 0) return card(r, i, `Place ${i + 1} of ${list.length} ${kindOf(r)} journals. Without impact, it would be at place ${1 + list.filter(x => x.fit > r.fit).length}.`, some.length === 1);
+      if (i >= 0) return card(r, i, `Place ${i + 1} of ${list.length} ${kindOf(r)} journals. Without impact, it would be at place ${1 + list.filter(x => x.fit - x.late > r.fit - r.late).length}.`, some.length === 1);
       return card(r, null, r.reviews ? "Not in your list, because it publishes reviews only." : !r.weak ? "Not in your list, because its impact is below your minimum."
         : `Not among the ${special.length} suggested specialized journals, because little of the work closest to yours appeared there and its usual topics are different.`, some.length === 1);
     };

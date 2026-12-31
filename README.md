@@ -63,6 +63,16 @@ Published papers were entered without telling Ronda where they appeared. The tab
 | 259 papers with free full text, search used until 30 December 2026 | title and abstract | 32% | 46% | 56% |
 | same papers and search | whole manuscript | 32% | 47% | 58% |
 
+On 31 December 2026, 307 papers were used to test the step from 4,147 to 10,369 journals (title and abstract, papers found among the first 5, 10 and 20):
+
+| Test papers | 4,147 journals | 10,369 journals |
+|---|---|---|
+| 127 from journals in the priority fields | 65, 75, 85 | 65, 75, 85 |
+| 93 others by researchers of one institute for psychology and human development | 16, 22, 26 | 20, 30, 35 |
+| 87 others | 33, 48, 52 | 35, 46, 49 |
+
+The size of the handicap was chosen with these papers, so results for new papers may differ a little.
+
 The 108 papers were 102 from specialized and 6 from interdisciplinary journals. For the 102, the numbers are 48%, 61% and 70%. JANE mixes both kinds in one list, which makes its task a little harder.
 
 The interdisciplinary list has only 22 journals, so it was tested on its own, with 109 papers from these journals. The right journal was first for 31% of the papers, among the first three for 55% and among the first five for 69%. By chance, it would be 5%, 14% and 23%. When all journals still shared one list, it was among the first five for 22%.
@@ -143,9 +153,9 @@ Up to 25 single words from the title, abstract and keywords, each in singular an
 ## Limits
 
 - Similar papers and group papers come from PubMed. The fewer of the journals closest in content are in PubMed, the less similar papers count. Fields outside PubMed rest on the word profiles.
-- About 340 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
+- About 190 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
 - "What it publishes most recently" shows the main topics of a journal's articles and reviews of the last 12 months. Until a journal has been checked, or if it published fewer than eight, the line shows its topics of all years and says so.
-- About 4,100 journals are in the table, most of them from health, life and social sciences. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
+- About 10,400 journals are in the table, from all fields. About 6,200 of them were added on 31 December 2026 and start with a small handicap, 0.2 points in the priority fields and 0.5 in others. They also do not decide how telling a word is. Without these two rules, results for the priority fields got a little worse. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
 
 ## Copies and changes
 
