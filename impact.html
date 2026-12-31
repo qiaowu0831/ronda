@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recent impact index | Ronda</title>
+<meta name="description" content="How Ronda calculates its recent impact index, how it differs from the Journal Impact Factor, and why Ronda does not show the impact factor itself.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f131a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="logo/ronda-icon.svg?v=3">
+<link rel="canonical" href="https://qiaowu0831.github.io/ronda/impact.html">
+<link rel="stylesheet" href="style.css?v=11">
+</head>
+<body>
+<header>
+  <a class="brand" href="./" aria-label="Ronda, start page">
+    <svg class="logo" viewBox="7.7 31 256.6 72" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4.4"><path d="M10 102.1V40H27a15.5 15.5 0 0 1 0 31H10"/><path d="M24.4 71h5.2L46 102.1H40.8Z" fill="currentColor" stroke="none"/><g class="orb"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5" fill="var(--dot)" stroke="none"/></g><path d="M113 102.1V57.9M113 77a17 17 0 0 1 34 0V102.1"/><circle cx="183" cy="80" r="20"/><path d="M203 32V102.1"/><circle cx="241" cy="80" r="20"/><path d="M261 57.9V102.1"/></g></svg>
+    <span class="full"><b>R</b>elevant <b>O</b>utlets from <b>N</b>etworks, <b>D</b>ata and <b>A</b>bstracts</span>
+  </a>
+  <nav><a href="./">Find journals</a></nav>
+</header>
+
+<main class="page">
+  <h1>Recent impact index</h1>
+  <p class="lead">An estimate of how often a journal's recent papers are cited. It follows the logic of the Journal Impact Factor, but Ronda calculates it from open data. It is not the Journal Impact Factor.</p>
+
+  <h2>The formula</h2>
+  <div class="formula" role="math" aria-label="Recent impact index equals citations in 2025 to everything published in 2023 and 2024, divided by articles and reviews published in 2023 and 2024, times field scale, times consistency adjustment">
+    <b>Recent<br>impact index</b><i>=</i>
+    <span class="frac"><span>citations in 2025 to everything published in 2023 and 2024</span><span>articles and reviews published in 2023 and 2024</span></span>
+    <i>&times;</i><span>field<br>scale</span><i>&times;</i><span>consistency<br>adjustment</span>
+  </div>
+  <p class="hint">The fraction is the formula of the impact factor. The two factors after it make up for the different data. The years move on by one every June, next in June 2027.</p>
+
+  <h2>What it takes into account</h2>
+  <h3>Citations</h3>
+  <p>All citations of one year to anything the journal published in the two years before, also to editorials and letters. The impact factor counts them the same way.</p>
+  <h3>Articles and reviews</h3>
+  <p>Only these are counted below the line. Ronda recognizes them by their list of references: at least one reference, or at least ten in the life sciences, medicine and psychology, where meeting abstracts and short letters are common. If a publisher does not share its reference lists, papers without a list are counted as well when most of them are cited.</p>
+  <h3>Field scale</h3>
+  <p>The open data include citations from many more sources than the impact factor, such as theses and working papers. This matters most in the social sciences. One factor per field, between 0.50 and 0.81, corrects for it.</p>
+  <h3>Consistency adjustment</h3>
+  <p>If a whole group of journals is on average more than 5% away from its published impact factors, the group is corrected. An adjustment is kept only if it also helps journals that were left out when it was set. For all other journals it is 1.</p>
+  <ul>
+    <li>Values above 8 are raised, by 25% at most.</li>
+    <li>IOP Publishing is raised by 8%, and De Gruyter is lowered by 13%.</li>
+    <li>MDPI and Frontiers are lowered by 26% in the social and computer sciences.</li>
+  </ul>
+  <h3>Example: GeroScience</h3>
+  <p>5,685 citations in 2025, divided by 728 articles and reviews, times the field scale of 0.71, gives 5.6. No consistency adjustment is needed.</p>
+
+  <h2>How it differs from the impact factor</h2>
+  <div class="scroll"><table>
+    <thead><tr><td></td><th scope="col">Impact factor</th><th scope="col">Recent impact index</th></tr></thead>
+    <tbody>
+    <tr><th scope="row">Made by</th><td>Clarivate</td><td>Ronda</td></tr>
+    <tr><th scope="row">Citations from</th><td>Web of Science Core Collection, a selection of journals, proceedings and books</td><td>OpenAlex, open and much broader</td></tr>
+    <tr><th scope="row">Articles and reviews</th><td>Classified by Clarivate, journal by journal</td><td>Recognized automatically by their references</td></tr>
+    <tr><th scope="row">Corrections</th><td>None</td><td>Field scale and consistency adjustment</td></tr>
+    <tr><th scope="row">Access</th><td>Subscription, or a free account for single journals</td><td>Free, with <a href="https://github.com/qiaowu0831/ronda/blob/main/tools/update_journals.py" target="_blank" rel="noopener">open code</a></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>How close they are</h3>
+  <p>On 31 December 2026 the index was compared with the 2025 impact factors that 536 journals state on their own websites. The typical difference was 9%. For 80% of the journals it was at most 20%, and for 5% the index was more than 1.5 times too high or too low.</p>
+  <div class="scroll"><table class="numbers">
+    <thead><tr><th scope="col">Published impact factor</th><th scope="col">Journals</th><th scope="col">Typical difference</th><th scope="col">Within 20%</th></tr></thead>
+    <tbody>
+    <tr><td>below 2</td><td>88</td><td>15%</td><td>66%</td></tr>
+    <tr><td>2 to 5</td><td>281</td><td>9%</td><td>79%</td></tr>
+    <tr><td>5 to 10</td><td>116</td><td>7%</td><td>88%</td></tr>
+    <tr><td>10 to 20</td><td>17</td><td>11%</td><td>88%</td></tr>
+    <tr><td>20 and higher</td><td>34</td><td>15%</td><td>59%</td></tr>
+    </tbody>
+  </table></div>
+  <p class="hint">Values from 20 on are less certain, so Ronda shows them as "20+". The journals checked are mainly from Springer Nature, MDPI, Frontiers, Cambridge and IOP. Journals of Elsevier, Wiley and Oxford have not been checked. Neither number says how good a single paper is.</p>
+
+  <h2>Why Ronda does not show the impact factor</h2>
+  <p>The Journal Impact Factor belongs to Clarivate. It is part of the Journal Citation Reports (JCR), a product that institutions subscribe to. Clarivate <a href="https://clarivate.com/academia-government/blog/the-2018-jcr-is-here/" target="_blank" rel="noopener">wrote in 2018</a> that "wholesale sharing of JCR data outside a subscriber's institution is strictly prohibited" and that other public uses need its permission. A free website that lists the impact factors of thousands of journals would do exactly that.</p>
+  <p>Many journals state their own impact factor on their website. Ronda used such public figures only to set and check the formula. They are not stored or shown here. This is also why no single journal is adjusted to its own impact factor: the result would be a copy of the impact factor under another name.</p>
+
+  <h2>Where to find the impact factor</h2>
+  <p>In Ronda's results, "check impact factor" next to each journal opens it in Clarivate's <a href="https://mjl.clarivate.com" target="_blank" rel="noopener">Master Journal List</a>. Choose "View profile page" there, which needs a free account. If your institution subscribes, you can also use the <a href="https://jcr.clarivate.com" target="_blank" rel="noopener">Journal Citation Reports</a>. If the list stays empty, Clarivate does not cover the journal.</p>
+</main>
+
+<footer class="one"><p class="copyright">Copyright 2026, <a href="https://qiaowu0831.github.io/">Qiao Wu</a>. Ronda is not connected with Clarivate. <a href="./">Back to Ronda</a></p></footer>
+</body>
+</html>

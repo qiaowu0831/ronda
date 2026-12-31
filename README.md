@@ -84,7 +84,7 @@ The earlier method also hid every call below a fixed limit, which left only 24% 
 
 The weights were chosen with the help of these papers, so results for new papers may be slightly lower. The test papers' own titles were left out of the word profiles. The same signals are weaker outside the health and life sciences.
 
-**Recent impact is an estimate.** Official Journal Impact Factors are licensed. Ronda uses the same formula with open data: the citations of one year to everything a journal published in the two years before, divided by its articles and reviews of these two years. `tools/update_journals.py` explains the details. On 31 December 2026 the estimate was compared with the figures that 522 journals state on their own pages (340 of Springer Nature, 133 of MDPI, 49 others, mostly of Cambridge), each journal without using its own figure. The typical difference was 9%, 76% were within 20%, and 97% were less than 1.5 times too high or too low. The 49 other journals were less accurate, with a typical difference of 18%. Publishers such as Elsevier, Wiley and Oxford were not checked. Everything above 20 is shown as "20+".
+**The recent impact index is an estimate.** Official Journal Impact Factors are licensed. Ronda uses the same formula with open data, a scale per field and a consistency adjustment for groups of journals. [impact.html](https://qiaowu0831.github.io/ronda/impact.html) explains it and `tools/update_journals.py` has the details. On 31 December 2026 it was compared with the figures that 536 journals state on their own pages (mainly Springer Nature, MDPI, Frontiers, Cambridge and IOP): the typical difference was 9%, 80% were within 20%, and 95% less than 1.5 times too high or too low. Leaving journals out in turn gave nearly the same result (9%, 77%). Elsevier, Wiley and Oxford were not checked. The published figures are not stored, and no single journal is adjusted to its own figure. Everything from 20 on is shown as "20+".
 
 ## What is updated, and how
 
@@ -93,8 +93,9 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/calls.json` | open calls | `tools/update_calls.py` | every day |
 | `data/calls_state.json` | lists that did not answer, and collections known to be closed | `tools/update_calls.py` | every day |
 | `data/journals.json` | names, ISSN, impact, fees, websites | `tools/update_journals.py` | every Monday, impact once a year from June on |
-| `data/first.json` | the journals Ronda started with, mostly biomedical; every update takes them first | by hand | never |
+| `data/first.json` | the priority journals, which every update takes first: aging and gerontology, population and public health, epidemiology, demography, epigenetics, molecular biology, omics, exposome, health policy, health economics, medical sociology, child development, and general journals that publish much of this | by hand | never |
 | `data/impact_2025.json` | citation data of 2025, needed until June 2027 | by hand | never |
+| `data/articles.json` | numbers of papers used for the impact | `tools/update_journals.py` | once a year from June on |
 | `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals; the first journals again after two weeks, the others after four |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
 | `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |

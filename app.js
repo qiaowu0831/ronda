@@ -29,6 +29,7 @@
   const safeUrl = u => (/^https?:\/\//i.test(u || "") ? u : null);
   const link = (text, url, spec = "a") => safeUrl(url) ? el(spec, { href: url, target: "_blank", rel: "noopener" }, text) : el("span", null, text);
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+  const official = id => { const [issn] = Engine.journals.get(id).issns; return "https://mjl.clarivate.com" + (issn ? `/search-results?issn=${issn}` : ""); };   // Clarivate's free journal list
   const webSearch = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
   const niceDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
@@ -63,7 +64,7 @@
     const line = (name, value) => value ? [el("dt", null, name), el("dd", null, value)] : [];
     box.replaceChildren(cover || "", el("div.in", null, el("h2", { id: "dj-name" }, card.label),
       card.name && !same(card.label) ? el("p.hint", null, card.name) : null,
-      el("dl", null, line("Scope", card.scope), line("Since", String(card.since)), line("Cover", card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line("Recent impact", j && (j.impact >= 20 ? "20+" : `about ${about(j.impact)}`)), line("Publisher", j && j.publisher),
+      el("dl", null, line("Scope", card.scope), line("Since", String(card.since)), line("Cover", card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line("Impact index", j && el("span", null, link(j.impact >= 20 ? "20+" : `about ${about(j.impact)}`, new URL("impact.html", location.href).href), ", ", link("impact factor", official(j.id)))), line("Publisher", j && j.publisher),
         line("Fee", j && j.apc ? `up to $${j.apc.toLocaleString("en-US")} for open access` : ""), line("Open calls", calls.length ? el("span", null, calls.slice(0, 3).flatMap((c, i) => [i ? el("br") : null, link(c.title, c.url)])) : "")),
       el("div.row", null, j && safeUrl(j.home) ? link("Journal website", j.home, "a.solid") : el("span"), el("button.text", { type: "button", onclick: () => box.close() }, "Close"))));
     box.showModal();
@@ -433,7 +434,7 @@
             safeUrl(r.home) ? link("Journal website", r.home) : null,
             link("Aims and scope", webSearch(`"${r.name}" journal aims and scope`)),
             link("Search open calls", webSearch(`"${r.name}" call for papers special issue ${new Date().getFullYear()} ${new Date().getFullYear() + 1}`))))),
-      el("div.num", null, el("b", null, about(r.impact)), el("small", null, "recent impact"),
+      el("div.num", null, el("b", null, about(r.impact)), el("small", null, link("recent impact index", new URL("impact.html", location.href).href)), el("small", null, el("a", { href: official(r.id), target: "_blank", rel: "noopener", title: "Opens the journal in Clarivate's Master Journal List. The official impact factor is on its profile page, after a free login.", "aria-label": `Official impact factor of ${r.name}` }, "check impact factor")),
         el("div.meter", { role: "img", "aria-label": `Match ${match} of 100` }, el("i", { style: `width:${match}%` })), el("small", null, `match ${match}`)));
     shown.set(r.id, { node, args: [i, place] });
     return node;
@@ -450,7 +451,7 @@
   function csv() {
     // A leading apostrophe stops spreadsheet programs from running text as a formula.
     const q = v => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-    const head = ["Rank", "Journal", "Kind", "Impact group", "Recent impact (estimate)", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
+    const head = ["Rank", "Journal", "Kind", "Impact group", "Recent impact index", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
     const body = listed().map((r, i) => [i + 1, r.name, r.wide ? "Interdisciplinary" : "Specialized", TIERS[r.tier][0], about(r.impact), Math.round(r.relative * 100), r.publisher, r.similar.length, r.group.length, r.citedCount, r.calls[0]?.title, r.calls[0]?.deadline, r.home]);
     const url = URL.createObjectURL(new Blob(["\ufeff" + [head, ...body].map(x => x.map(q).join(",")).join("\r\n")], { type: "text/csv" }));
     el("a", { href: url, download: "ronda-journals.csv" }).click();
