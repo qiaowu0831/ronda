@@ -22,7 +22,7 @@ if they are on OpenAlex's list of established journals and cited often enough
 (RATING, OTHER) or long established (KNOWN). Run tools/update_words.py afterwards.
 
 If the daily allowance runs out, the old values stay and the next run goes on (about 105 questions
-a week, 210 in June; 1,000 a day are free). Set OPENALEX_KEY to use a free key with a higher allowance.
+a week, 520 in June; 1,000 a day are free). Set OPENALEX_KEY to use a free key with a higher allowance.
 """
 import datetime as dt, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from collections import Counter
@@ -45,8 +45,8 @@ GENERAL = 0.69
 SOFT = {"Social Sciences", "Psychology", "Economics, Econometrics and Finance", "Business, Management and Accounting", "Arts and Humanities",
         "Decision Sciences", "Computer Science"}
 LOWER = {"Multidisciplinary Digital Publishing Institute": 0.74, "Frontiers Media": 0.74}
-SHARE = 0.6                       # at most this share of a year's citations goes to the two years before (some paper counts are wrong)
-REFERENCES = {59628311: 59}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
+SHARE = 0.6                       # at most this share of a year's citations goes to the two years before
+REFERENCES = {59628311: 39}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
 TOPICS = 4                        # topics per journal
 # With --grow, a journal is added if it publishes at least 20 papers a year and OpenAlex counts this many citations per paper
 # of the last two years (its ready-made rating). The fields that Ronda wants to cover broadly have a low limit.
@@ -105,13 +105,17 @@ def scale(s):
     return math.exp(sum(c * math.log(SCALE.get(f, GENERAL) * (lower if f in SOFT else 1)) for f, c in n.items()) / sum(n.values())) if n else GENERAL
 
 
-def impact(s, articles, year, saved=None):
-    """Citations of this year to the two years before, per article or review."""
+def impact(s, n, year, saved=None):
+    """Citations of this year to the two years before, per article or review. n: papers of these two years with references, with
+    at least 10, without references, and how many of the latter are cited. OpenAlex does not have the reference lists of some
+    publishers. If most papers without references are cited, they are articles, not comments or news."""
+    some, many, none, cited_none = n
+    articles = some + none * min(1, max(0, (cited_none / none - 0.2) / 0.4)) if none else some
     by = {y["year"]: y for y in s.get("counts_by_year") or []}
-    items = sum(by.get(y, {}).get("works_count", 0) for y in (year - 2, year - 1))
-    rate, items, cited = saved or (ready(s), items, by.get(year, {}).get("cited_by_count", 0))
-    if items > articles >= 10:
-        rate = max(rate, min(rate * items, SHARE * cited) / articles)
+    rate, items, cited = saved or (ready(s), sum(by.get(y, {}).get("works_count", 0) for y in (year - 2, year - 1)), by.get(year, {}).get("cited_by_count", 0))
+    # More citations than believable: the average then rests on fewer items than are listed (eLife, with its review letters).
+    if items > articles >= 10 and rate * items <= SHARE * cited:
+        rate *= items / articles
     v = scale(s) * rate
     return round(v, 1 if v >= 1 else 2)
 
@@ -227,24 +231,38 @@ def main():
                 table.pop(k, None)                    # no longer publishing
 
     year = TODAY.year - (1 if TODAY.month >= 6 else 2)
-    todo = sorted((k for k in info if k in table and table[k][4] != str(year)), key=lambda k: k not in early)
     # Optional: OpenAlex's average, items and citations as they were at the end of that year's window (made by hand for 2025).
     kept = DATA / f"impact_{year}.json"
     kept = json.loads(kept.read_text()) if kept.exists() else {}
-    plain = [k for k in todo if k not in REFERENCES]
-    packs = [[k] for k in todo if k in REFERENCES] + [plain[i:i + 100] for i in range(0, len(plain), 100)]
+    # The numbers of papers are saved, so that the formula can be changed without asking again.
+    path = DATA / "articles.json"
+    counts = json.loads(path.read_text()) if path.exists() else {}
+    counts = counts["journals"] if counts.get("year") == year else {}
+    need = sorted((k for k in {*table, *map(int, kept)} if str(k) not in counts), key=lambda k: k not in early)
+    plain = [k for k in need if k not in REFERENCES]
 
     def articles(pack):
-        d = get("works", filter="primary_location.source.id:" + "|".join(f"S{k}" for k in pack) + f",publication_year:{year - 2}|{year - 1},"
-                f"type:article|review,referenced_works_count:>{REFERENCES.get(pack[0], 0)}", group_by="primary_location.source.id", **{"per-page": 200})
-        return pack, d and {int(g["key"].rsplit("/S", 1)[-1]): g["count"] for g in d["group_by"]}
+        least = REFERENCES.get(pack[0])
+        found = []
+        for part in ([f"referenced_works_count:>{least}"] if least else ["referenced_works_count:>0", "referenced_works_count:>9", "referenced_works_count:0", "referenced_works_count:0,cited_by_count:>1"]):
+            d = get("works", filter="primary_location.source.id:" + "|".join(f"S{k}" for k in pack) + f",publication_year:{year - 2}|{year - 1},type:article|review,{part}",
+                    group_by="primary_location.source.id", **{"per-page": 200})
+            if not d:
+                return {}
+            found.append({int(g["key"].rsplit("/S", 1)[-1]): g["count"] for g in d["group_by"]})
+        return {str(k): [f.get(k, 0) for f in found] if len(found) > 1 else [found[0].get(k, 0)] * 2 + [0, 0] for k in pack}
 
-    done = 0
+    new = set()
     with ThreadPoolExecutor(4) as pool:
-        for pack, n in pool.map(articles, packs):
-            for k in pack if n is not None else []:
-                table[k][3], table[k][4] = impact(info[k], n.get(k, 0), year, kept.get(str(k))), str(year)
-                done += 1
+        for n in pool.map(articles, [[k] for k in need if k in REFERENCES] + [plain[i:i + 100] for i in range(0, len(plain), 100)]):
+            counts.update(n)
+            new.update(n)
+    path.write_text(json.dumps({"year": year, "journals": counts}, separators=(",", ":")) + "\n")
+    done = 0
+    for k in table:
+        if k in info and str(k) in counts and (table[k][4] != str(year) or str(k) in new):
+            table[k][3], table[k][4] = impact(info[k], counts[str(k)], year, kept.get(str(k))), str(year)
+            done += 1
     if info:
         save(table, names)
     print(f"{len(table)} journals ({len(table) - before:+d}), {len(info)} refreshed, {done} impact values computed"
