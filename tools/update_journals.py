@@ -10,7 +10,7 @@ the citations of one year to everything the journal published in the two years b
 divided by its articles and reviews of these two years. The citations come from OpenAlex's
 ready-made two-year average (citations per item of any kind), times the number of items.
 Articles and reviews are the ones with a list of references, so that meeting abstracts and
-book reviews are not counted. SCALE brings the result to the size of the official figures:
+book reviews are not counted (see impact() for the exceptions). SCALE brings the result to the size of the official figures:
 OpenAlex also counts citations in books, theses and working papers, which are common in the
 social sciences. A new value is computed once a year from June on, when the citations of the
 last year are complete and the official figures also change. 100 journals fit in one question.
@@ -22,7 +22,7 @@ if they are on OpenAlex's list of established journals and cited often enough
 (RATING, OTHER) or long established (KNOWN). Run tools/update_words.py afterwards.
 
 If the daily allowance runs out, the old values stay and the next run goes on (about 105 questions
-a week, 520 in June; 1,000 a day are free). Set OPENALEX_KEY to use a free key with a higher allowance.
+a week, 730 once in June; 1,000 a day are free). Set OPENALEX_KEY to use a free key with a higher allowance.
 """
 import datetime as dt, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from collections import Counter
@@ -44,6 +44,9 @@ GENERAL = 0.69
 # In these fields, journals of two publishers are cited a lot by sources that do not count for the official figures.
 SOFT = {"Social Sciences", "Psychology", "Economics, Econometrics and Finance", "Business, Management and Accounting", "Arts and Humanities",
         "Decision Sciences", "Computer Science"}
+# In these fields, meeting abstracts and short letters are common. They are not counted as articles.
+LIFE = {"Medicine", "Neuroscience", "Biochemistry, Genetics and Molecular Biology", "Immunology and Microbiology", "Nursing", "Dentistry", "Health Professions",
+        "Veterinary", "Pharmacology, Toxicology and Pharmaceutics", "Psychology", "Agricultural and Biological Sciences"}
 LOWER = {"Multidisciplinary Digital Publishing Institute": 0.74, "Frontiers Media": 0.74}
 SHARE = 0.6                       # at most this share of a year's citations goes to the two years before
 REFERENCES = {59628311: 39}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
@@ -109,10 +112,13 @@ def impact(s, n, year, saved=None):
     """Citations of this year to the two years before, per article or review. n: papers of these two years with references, with
     at least 10, without references, and how many of the latter are cited. OpenAlex does not have the reference lists of some
     publishers. If most papers without references are cited, they are articles, not comments or news."""
-    some, many, none, cited_none = n
-    articles = some + none * min(1, max(0, (cited_none / none - 0.2) / 0.4)) if none else some
+    some, many, none, cited_none, cited_some, long = n
+    life = main_field(s) in LIFE
+    articles = (many if life else some) + (none * min(1, max(0, (cited_none / none - 0.2) / 0.4)) if none else 0)
     by = {y["year"]: y for y in s.get("counts_by_year") or []}
     rate, items, cited = saved or (ready(s), sum(by.get(y, {}).get("works_count", 0) for y in (year - 2, year - 1)), by.get(year, {}).get("cited_by_count", 0))
+    if not life and items > 2 * articles:         # no meeting abstracts here, but public review comments or proceedings
+        items = some + none
     # More citations than believable: the average then rests on fewer items than are listed (eLife, with its review letters).
     if items > articles >= 10 and rate * items <= SHARE * cited:
         rate *= items / articles
@@ -237,20 +243,21 @@ def main():
     # The numbers of papers are saved, so that the formula can be changed without asking again.
     path = DATA / "articles.json"
     counts = json.loads(path.read_text()) if path.exists() else {}
-    counts = counts["journals"] if counts.get("year") == year else {}
+    counts = {k: n for k, n in counts["journals"].items() if len(n) == 6} if counts.get("year") == year else {}
     need = sorted((k for k in {*table, *map(int, kept)} if str(k) not in counts), key=lambda k: k not in early)
     plain = [k for k in need if k not in REFERENCES]
 
     def articles(pack):
         least = REFERENCES.get(pack[0])
         found = []
-        for part in ([f"referenced_works_count:>{least}"] if least else ["referenced_works_count:>0", "referenced_works_count:>9", "referenced_works_count:0", "referenced_works_count:0,cited_by_count:>1"]):
+        for part in ([f"referenced_works_count:>{least}"] if least else ["referenced_works_count:>0", "referenced_works_count:>9", "referenced_works_count:0", "referenced_works_count:0,cited_by_count:>1",
+                     "referenced_works_count:>0,cited_by_count:>1", "referenced_works_count:>24"]):
             d = get("works", filter="primary_location.source.id:" + "|".join(f"S{k}" for k in pack) + f",publication_year:{year - 2}|{year - 1},type:article|review,{part}",
                     group_by="primary_location.source.id", **{"per-page": 200})
             if not d:
                 return {}
             found.append({int(g["key"].rsplit("/S", 1)[-1]): g["count"] for g in d["group_by"]})
-        return {str(k): [f.get(k, 0) for f in found] if len(found) > 1 else [found[0].get(k, 0)] * 2 + [0, 0] for k in pack}
+        return {str(k): [f.get(k, 0) for f in found] if len(found) > 1 else [found[0].get(k, 0)] * 2 + [0, 0, 0] + [found[0].get(k, 0)] for k in pack}
 
     new = set()
     with ThreadPoolExecutor(4) as pool:
