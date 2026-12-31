@@ -47,6 +47,10 @@ SOFT = {"Social Sciences", "Psychology", "Economics, Econometrics and Finance", 
 # In these fields, meeting abstracts and short letters are common. They are not counted as articles.
 LIFE = {"Medicine", "Neuroscience", "Biochemistry, Genetics and Molecular Biology", "Immunology and Microbiology", "Nursing", "Dentistry", "Health Professions",
         "Veterinary", "Pharmacology, Toxicology and Pharmaceutics", "Psychology", "Agricultural and Biological Sciences"}
+# Consistency adjustment, set on 31 December 2026 with 536 journals. A group is adjusted only if this also helped journals that were
+# left out when it was set. It is never set for a single journal, because that would copy the published figure.
+CONSISTENT = {"IOP Publishing": 1.08, "De Gruyter": 0.87}
+HIGH, HIGH_POWER, HIGH_MOST = 8, 0.2, 1.25      # values above 8 were too low, the more so the higher they are
 LOWER = {"Multidisciplinary Digital Publishing Institute": 0.74, "Frontiers Media": 0.74}
 SHARE = 0.6                       # at most this share of a year's citations goes to the two years before
 REFERENCES = {59628311: 39}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
@@ -108,6 +112,12 @@ def scale(s):
     return math.exp(sum(c * math.log(SCALE.get(f, GENERAL) * (lower if f in SOFT else 1)) for f, c in n.items()) / sum(n.values())) if n else GENERAL
 
 
+def consistent(s, v):
+    """The consistency adjustment, for groups of journals that were on average more than 5% away from their published figures."""
+    v *= CONSISTENT.get(s.get("host_organization_name"), 1)
+    return v * min(HIGH_MOST, (v / HIGH) ** HIGH_POWER) if v > HIGH else v
+
+
 def impact(s, n, year, saved=None):
     """Citations of this year to the two years before, per article or review. n: papers of these two years with references, with
     at least 10, without references, and how many of the latter are cited. OpenAlex does not have the reference lists of some
@@ -122,7 +132,7 @@ def impact(s, n, year, saved=None):
     # More citations than believable: the average then rests on fewer items than are listed (eLife, with its review letters).
     if items > articles >= 10 and rate * items <= SHARE * cited:
         rate *= items / articles
-    v = scale(s) * rate
+    v = consistent(s, scale(s) * rate)
     return round(v, 1 if v >= 1 else 2)
 
 
@@ -175,7 +185,8 @@ def established():
 
 
 def first():
-    """The journals Ronda started with, mostly biomedical (data/first.json). All updates take them first, so that only the
+    """The priority journals (data/first.json): aging and gerontology, population and public health, epidemiology, demography,
+    epigenetics, molecular biology, exposome, health policy and economics, medical sociology, child development, and general journals. All updates take them first, so that only the
     others have to wait if a free limit or the time runs out."""
     path = DATA / "first.json"
     return set(json.loads(path.read_text())) if path.exists() else set()
