@@ -4,7 +4,7 @@
 The data are open (OpenAlex, CC0) and are read in the background; visitors never contact
 OpenAlex. Every journal needs one question, and 1,000 questions a day are free, so a daily
 job on GitHub works through the list: journals never checked first (higher impact first),
-then those whose last check is more than two weeks old. Until a journal has been checked,
+then those whose last check is more than four weeks old. Until a journal has been checked,
 the page shows its topics of all years from data/journals.json and says so.
 
   python3 tools/update_recent.py [journals per run, default 900]
@@ -15,7 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 import update_journals as oa
 
 OUT = oa.DATA / "recent.json"
-TOPICS, LEAST, AGAIN = 4, 8, 14       # topics per journal, papers a journal needs, days until the next check
+TOPICS, LEAST = 4, 8                  # topics per journal, papers a journal needs
+AGAIN = 14, 28                        # days until the next check: journals in data/first.json, all others
 
 
 def ask(k):
@@ -37,8 +38,9 @@ def main():
     table, _ = oa.load()
     old = json.loads(OUT.read_text()) if OUT.exists() else {"topics": {}, "journals": {}}
     names, have = dict(old["topics"]), {int(k): v for k, v in old["journals"].items() if int(k) in table}
-    due = str(oa.TODAY - dt.timedelta(days=AGAIN))
-    todo = sorted((k for k in table if k not in have or have[k][0] < due), key=lambda k: (have.get(k, [""])[0], -table[k][3]))[:limit]
+    early = oa.first()
+    due = [str(oa.TODAY - dt.timedelta(days=n)) for n in AGAIN]
+    todo = sorted((k for k in table if k not in have or have[k][0] < due[k not in early]), key=lambda k: (k not in early, have.get(k, [""])[0], -table[k][3]))[:limit]
     done = 0
     with ThreadPoolExecutor(4) as pool:
         for k, topics in pool.map(ask, todo):

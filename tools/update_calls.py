@@ -612,7 +612,7 @@ def link_names(calls, by_hand, most=60):
         near = exact or [r for x, rows in same.items() if x[:5] == k[:5] for r in rows if longer(name, r[1]) > (min(len(x), len(k)) < 8)]
         if not near:
             continue
-        if name not in known or age(known[name][1]) > 365 or known[name][0] and not any(r[0] == known[name][0] for r in near):
+        if name not in known or age(known[name][1]) > (365 if known[name][0] else 30) or known[name][0] and not any(r[0] == known[name][0] for r in near):
             if asked == most:
                 continue
             asked += 1

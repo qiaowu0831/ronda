@@ -5,29 +5,61 @@ Visitors never contact OpenAlex. Once a week this script reads its open data
 (CC0) and stores, for every journal: name, ISSN, impact, publisher, website,
 publication fee, DOAJ membership and its four main topics.
 
-Impact: OpenAlex offers a ready-made two-year citation average, but it is far
-too low for journals that also publish meeting abstracts (Gut, Neurology). For
-the journals that matter most here, the script therefore counts only articles
-and reviews with at least 10 references from the last two complete years, caps
-the top 2.5% most cited papers, and combines the result with the ready-made
-figure when that one is plausible. The two scale factors bring the result close
-to the size of a Journal Impact Factor.
+Impact is Ronda's own estimate, not the Journal Impact Factor, but follows the same formula:
+the citations of one year to everything the journal published in the two years before,
+divided by its articles and reviews of these two years. The citations come from OpenAlex's
+ready-made two-year average (citations per item of any kind), times the number of items.
+Articles and reviews are the ones with a list of references, so that meeting abstracts and
+book reviews are not counted. SCALE brings the result to the size of the official figures:
+OpenAlex also counts citations in books, theses and working papers, which are common in the
+social sciences. A new value is computed once a year from June on, when the citations of the
+last year are complete and the official figures also change. 100 journals fit in one question.
 
-  python3 tools/update_journals.py [impact checks per run, default 600] [--grow]
+  python3 tools/update_journals.py [--grow]
 
-The list of journals stays the same. With --grow, the most read journals of all
-fields are added, up to about 10,000 in total.
+The list of journals stays the same. With --grow, journals of all fields are added,
+if they are on OpenAlex's list of established journals and cited often enough
+(RATING, OTHER) or long established (KNOWN). Run tools/update_words.py afterwards.
 
-If the daily allowance runs out, the old values stay and the next run goes on.
-Set OPENALEX_KEY to use a free key with a higher allowance.
+If the daily allowance runs out, the old values stay and the next run goes on (about 105 questions
+a week, 210 in June; 1,000 a day are free). Set OPENALEX_KEY to use a free key with a higher allowance.
 """
 import datetime as dt, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-SCALE_ARTICLES, SCALE_READY, CAP = 0.45, 0.76, 0.975
-MOST, TOPICS = 10000, 4           # journals to add at most with --grow, topics per journal
+# Scale per field. Set on 31 December 2026 with the figures that 523 journals state on their own pages (340 of Springer Nature,
+# 133 of MDPI, 50 others, mostly of Cambridge); no journal's figure is stored or shown.
+SCALE = {"Agricultural and Biological Sciences": 0.72, "Arts and Humanities": 0.52, "Biochemistry, Genetics and Molecular Biology": 0.76,
+         "Business, Management and Accounting": 0.51, "Chemical Engineering": 0.76, "Chemistry": 0.81,
+         "Computer Science": 0.52, "Decision Sciences": 0.61, "Dentistry": 0.65,
+         "Earth and Planetary Sciences": 0.80, "Economics, Econometrics and Finance": 0.50, "Energy": 0.74,
+         "Engineering": 0.73, "Environmental Science": 0.72, "Health Professions": 0.66,
+         "Immunology and Microbiology": 0.79, "Materials Science": 0.81, "Mathematics": 0.67,
+         "Medicine": 0.68, "Neuroscience": 0.73, "Pharmacology, Toxicology and Pharmaceutics": 0.78,
+         "Physics and Astronomy": 0.79, "Psychology": 0.59, "Social Sciences": 0.51}
+GENERAL = 0.69
+# In these fields, journals of two publishers are cited a lot by sources that do not count for the official figures.
+SOFT = {"Social Sciences", "Psychology", "Economics, Econometrics and Finance", "Business, Management and Accounting", "Arts and Humanities",
+        "Decision Sciences", "Computer Science"}
+LOWER = {"Multidisciplinary Digital Publishing Institute": 0.74, "Frontiers Media": 0.74}
+SHARE = 0.6                       # at most this share of a year's citations goes to the two years before (some paper counts are wrong)
+REFERENCES = {59628311: 59}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
+TOPICS = 4                        # topics per journal
+# With --grow, a journal is added if it publishes at least 20 papers a year and OpenAlex counts this many citations per paper
+# of the last two years (its ready-made rating). The fields that Ronda wants to cover broadly have a low limit.
+RATING = {"Psychology": 1.5, "Neuroscience": 1.5, "Decision Sciences": 1.5, "Arts and Humanities": 1.5, "Social Sciences": 2,
+          "Economics, Econometrics and Finance": 2, "Environmental Science": 2, "Health Professions": 2, "Nursing": 2,
+          "Computer Science": 4, "Business, Management and Accounting": 4, "Mathematics": 4}
+OTHER = 6                         # all other fields
+# Long-established journals are added whatever their rating, which is too low if a journal also publishes meeting abstracts
+# or reviews of books (Annals of Oncology, Journal of Vision). The number is the h-index: in the fields above, in all others.
+KNOWN = (100, 200)
+LEAST = 25                        # and no journal with a lower h-index: the ratings of small, young journals are often far too high
+ALSO = {4220651559}               # added by hand: Collective Intelligence
+SIZES = (">4999", "2500-4999", "1000-2499", "500-999", "300-499", "150-299", "60-149", "<60")   # OpenAlex shows at most 10,000 journals per question
 # Journals that OpenAlex lists under a former name or in another script
 NAMES = {4210192535: "JAMA Pediatrics",
          78750095: "Biopsychosocial Science and Medicine",
@@ -66,20 +98,22 @@ def get(path, **params):
     return None
 
 
-def estimate(groups, ready):
-    v = sorted((int(g["key"]), g["count"]) for g in groups)
-    n = sum(c for _, c in v)
-    if n < 20:
-        return SCALE_READY * ready
-    run, cap = 0, v[-1][0]
-    for cites, c in v:
-        run += c
-        if run >= CAP * n:
-            cap = cites
-            break
-    a = SCALE_ARTICLES * sum(min(k, cap) * c for k, c in v) / n
-    b = SCALE_READY * ready
-    return math.sqrt(a * b) if b > 0.6 * a else a
+def scale(s):
+    """Weighted by the fields of the journal's topics."""
+    n = fields(s)
+    lower = LOWER.get(s.get("host_organization_name"), 1)
+    return math.exp(sum(c * math.log(SCALE.get(f, GENERAL) * (lower if f in SOFT else 1)) for f, c in n.items()) / sum(n.values())) if n else GENERAL
+
+
+def impact(s, articles, year, saved=None):
+    """Citations of this year to the two years before, per article or review."""
+    by = {y["year"]: y for y in s.get("counts_by_year") or []}
+    items = sum(by.get(y, {}).get("works_count", 0) for y in (year - 2, year - 1))
+    rate, items, cited = saved or (ready(s), items, by.get(year, {}).get("cited_by_count", 0))
+    if items > articles >= 10:
+        rate = max(rate, min(rate * items, SHARE * cited) / articles)
+    v = scale(s) * rate
+    return round(v, 1 if v >= 1 else 2)
 
 
 def active(s):
@@ -91,6 +125,52 @@ def ready(s):
     return (s.get("summary_stats") or {}).get("2yr_mean_citedness") or 0
 
 
+def papers(s):
+    """Papers per year, from the last two years."""
+    return round(sum(y["works_count"] for y in s.get("counts_by_year") or [] if y["year"] >= TODAY.year - 1) / 2)
+
+
+def fields(s):
+    n = Counter()
+    for t in s.get("topics") or []:
+        n[(t.get("field") or {}).get("display_name")] += t["count"]
+    return n
+
+
+def main_field(s):
+    n = fields(s)
+    return n.most_common(1)[0][0] if n else ""
+
+
+def h_index(s):
+    return (s.get("summary_stats") or {}).get("h_index") or 0
+
+
+def wanted(s):
+    """Small journals (10 to 19 papers a year) are added if they are cited at least twice per paper."""
+    if not s.get("issn") or not active(s) or h_index(s) < LEAST:
+        return False
+    field, n = main_field(s), papers(s)
+    return ready(s) >= RATING.get(field, OTHER) and n >= (10 if ready(s) >= 2 else 20) or n >= 20 and h_index(s) >= KNOWN[field not in RATING]
+
+
+def established():
+    """All journals on OpenAlex's list of established journals (about 37,000, 190 questions)."""
+    for size in SIZES:
+        for page in range(1, 51):
+            d = get("sources", filter=f"type:journal,is_core:true,works_count:{size}", select=FIELDS, page=page, **{"per-page": 200})
+            yield from (d or {}).get("results", [])
+            if not d or len(d["results"]) < 200:
+                break
+
+
+def first():
+    """The journals Ronda started with, mostly biomedical (data/first.json). All updates take them first, so that only the
+    others have to wait if a free limit or the time runs out."""
+    path = DATA / "first.json"
+    return set(json.loads(path.read_text())) if path.exists() else set()
+
+
 def load(path=DATA / "journals.json"):
     """{id: row}, {topic id: name}"""
     if not path.exists():
@@ -100,17 +180,17 @@ def load(path=DATA / "journals.json"):
 
 
 def row(s, old, names):
-    """One line of the table. A detailed impact estimate from an earlier run is kept."""
+    """One line of the table. The impact estimate of this year is kept."""
     topics = []
     for t in sorted(s.get("topics") or [], key=lambda t: -t["count"])[:TOPICS]:
         k = t["id"].rsplit("/T", 1)[-1]
         names[k] = t["display_name"]
         topics.append(int(k))
     home = s.get("homepage_url") or ""
-    impact, checked = (old[3], old[4]) if old and old[4] else (round(SCALE_READY * ready(s), 1), "")
+    value, year = (old[3], old[4]) if old and old[4] else (round(scale(s) * ready(s), 1), "")
     number = int(s["id"].rsplit("/S", 1)[-1])
-    return [number, NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), impact, checked,
-            s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics]
+    return [number, NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), value, year,
+            s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics, papers(s)]
 
 
 def save(rows, names):
@@ -122,25 +202,22 @@ def save(rows, names):
 
 
 def main():
-    limit = next((int(a) for a in sys.argv[1:] if a.isdigit()), 600)
     table, names = load()
-    before, found, cursor = len(table), [], "*" if "--grow" in sys.argv else None
-    while cursor:                                     # about 200 pages of 200 journals
-        d = get("sources", filter="type:journal,is_core:true", select=FIELDS, cursor=cursor, **{"per-page": 200})
-        if not d or not d.get("results"):
-            break
-        found += [s for s in d["results"] if active(s) and s.get("issn")]
-        cursor = (d.get("meta") or {}).get("next_cursor")
-    recent = lambda s: sum(y["works_count"] for y in s["counts_by_year"] if y["year"] >= TODAY.year - 2)
-    found.sort(key=lambda s: -ready(s) * math.sqrt(recent(s)))      # most read first, without favouring sheer size
-    info = {}
-    for s in found[:MOST]:
-        k = int(s["id"].rsplit("/S", 1)[-1])
-        info[k] = s
-        table[k] = row(s, table.get(k), names)
-    rest = [k for k in table if k not in info]        # without --grow, this is the whole table
-    for i in range(0, len(rest), 50):
-        d = get("sources", filter="openalex:" + "|".join(f"S{k}" for k in rest[i:i + 50]), select=FIELDS, **{"per-page": 50})
+    before, info, had = len(table), {}, set(table)
+    if "--grow" in sys.argv:
+        for s in established():
+            k = int(s["id"].rsplit("/S", 1)[-1])
+            if k in table and active(s) or k not in table and (wanted(s) or k in ALSO):
+                info[k] = s
+                table[k] = row(s, table.get(k), names)
+        # OpenAlex lists a few journals twice, the second time without a publisher.
+        same = Counter(re.sub(r"\W", "", r[1].lower()) for r in table.values())
+        for k in [k for k, r in table.items() if not r[5] and k not in had and same[re.sub(r"\W", "", r[1].lower())] > 1]:
+            del table[k], info[k]
+    early = first()
+    rest = sorted((k for k in table if k not in info), key=lambda k: k not in early)   # without --grow, this is the whole table
+    for i in range(0, len(rest), 100):
+        d = get("sources", filter="openalex:" + "|".join(f"S{k}" for k in rest[i:i + 100]), select=FIELDS, **{"per-page": 100})
         for s in (d or {}).get("results", []):
             k = int(s["id"].rsplit("/S", 1)[-1])
             info[k] = s
@@ -149,24 +226,28 @@ def main():
             else:
                 table.pop(k, None)                    # no longer publishing
 
-    # Detailed impact: journals never checked first, then the oldest checks, larger impact first.
-    todo = sorted((k for k in info if k in table), key=lambda k: (table[k][4], -table[k][3]))[:limit]
-    years = f"{TODAY.year - 2}|{TODAY.year - 1}"
+    year = TODAY.year - (1 if TODAY.month >= 6 else 2)
+    todo = sorted((k for k in info if k in table and table[k][4] != str(year)), key=lambda k: k not in early)
+    # Optional: OpenAlex's average, items and citations as they were at the end of that year's window (made by hand for 2025).
+    kept = DATA / f"impact_{year}.json"
+    kept = json.loads(kept.read_text()) if kept.exists() else {}
+    plain = [k for k in todo if k not in REFERENCES]
+    packs = [[k] for k in todo if k in REFERENCES] + [plain[i:i + 100] for i in range(0, len(plain), 100)]
 
-    def one(k):
-        d = get("works", filter=f"primary_location.source.id:S{k},publication_year:{years},type:article|review,referenced_works_count:>9",
-                group_by="cited_by_count", **{"per-page": 200})
-        return k, (estimate(d["group_by"], ready(info[k])) if d and d.get("group_by") else None)
+    def articles(pack):
+        d = get("works", filter="primary_location.source.id:" + "|".join(f"S{k}" for k in pack) + f",publication_year:{year - 2}|{year - 1},"
+                f"type:article|review,referenced_works_count:>{REFERENCES.get(pack[0], 0)}", group_by="primary_location.source.id", **{"per-page": 200})
+        return pack, d and {int(g["key"].rsplit("/S", 1)[-1]): g["count"] for g in d["group_by"]}
 
     done = 0
     with ThreadPoolExecutor(4) as pool:
-        for k, v in pool.map(one, todo):
-            if v is not None:
-                table[k][3], table[k][4] = round(v, 1 if v >= 1 else 2), TODAY.isoformat()
+        for pack, n in pool.map(articles, packs):
+            for k in pack if n is not None else []:
+                table[k][3], table[k][4] = impact(info[k], n.get(k, 0), year, kept.get(str(k))), str(year)
                 done += 1
     if info:
         save(table, names)
-    print(f"{len(table)} journals ({len(table) - before:+d}), {len(info)} refreshed, {done} impact values checked"
+    print(f"{len(table)} journals ({len(table) - before:+d}), {len(info)} refreshed, {done} impact values computed"
           + (" (daily allowance reached)" if stop else ""))
 
 
