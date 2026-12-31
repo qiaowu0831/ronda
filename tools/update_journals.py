@@ -54,6 +54,7 @@ HIGH, HIGH_POWER, HIGH_MOST = 8, 0.2, 1.25      # values above 8 were too low, t
 LOWER = {"Multidisciplinary Digital Publishing Institute": 0.74, "Frontiers Media": 0.74}
 SHARE = 0.6                       # at most this share of a year's citations goes to the two years before
 REFERENCES = {59628311: 39}       # Behavioral and Brain Sciences: only main articles, not the many short commentaries on each of them
+LATE = 0.2, 0.5                   # handicap of journals that are added: in the priority list, all others
 TOPICS = 4                        # topics per journal
 # With --grow, a journal is added if it publishes at least 20 papers a year and OpenAlex counts this many citations per paper
 # of the last two years (its ready-made rating). The fields that Ronda wants to cover broadly have a low limit.
@@ -201,7 +202,8 @@ def load(path=DATA / "journals.json"):
 
 
 def row(s, old, names):
-    """One line of the table. The impact estimate of this year is kept."""
+    """One line of the table. The impact estimate of this year is kept. Journals that are added later carry a handicap in the last
+    column, which engine.js takes off their points: tests showed that otherwise results for the priority fields got a little worse."""
     topics = []
     for t in sorted(s.get("topics") or [], key=lambda t: -t["count"])[:TOPICS]:
         k = t["id"].rsplit("/T", 1)[-1]
@@ -211,7 +213,8 @@ def row(s, old, names):
     value, year = (old[3], old[4]) if old and old[4] else (round(scale(s) * ready(s), 1), "")
     number = int(s["id"].rsplit("/S", 1)[-1])
     return [number, NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), value, year,
-            s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics, papers(s)]
+            s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics, papers(s),
+            *(old[11:] if old else [LATE[number not in first()]])]
 
 
 def save(rows, names):

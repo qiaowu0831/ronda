@@ -129,15 +129,19 @@ def earlier():
     return {int(j): {words[v[i]]: v[i + 1] / 200 for i in range(0, len(v), 2)} for j, v in d["journals"].items()}, set(d["pubmed"])
 
 
-def build(titles, pubmed, keep=None):
-    """{journal: titles} -> word list with weights, per journal its most telling words, and which journals are in PubMed."""
-    counts, spread = {}, Counter()
+def build(titles, pubmed, keep=None, basis=()):
+    """{journal: titles} -> word list with weights, per journal its most telling words, and which journals are in PubMed.
+    basis: the journals that decide how telling a word is. With all fields together, results for the priority fields got worse."""
+    counts, spread, everywhere = {}, Counter(), Counter()
     for j, found in titles.items():
         use = sorted(t for t in found if len(t) > 25)[:150]
         if len(use) >= 8:
             counts[j] = (Counter(w for t in use for w in set(tokens(t))), len(use))
-            spread.update(counts[j][0].keys())
-    weight = {w: math.log(len(counts) / n) for w, n in spread.items() if n >= 3}
+            everywhere.update(counts[j][0].keys())
+            if not basis or j in basis:
+                spread.update(counts[j][0].keys())
+    size = sum(not basis or j in basis for j in counts)
+    weight = {w: math.log(size / max(3, spread[w])) for w, n in everywhere.items() if n >= 3}
     profile = {}
     for j, (c, n) in counts.items():
         v = {w: math.sqrt(k / n) * weight[w] for w, k in c.items() if w in weight and (k > 1 or n < 20)}
@@ -162,7 +166,8 @@ def main():
     # Journals that were not reached, or without an answer, keep their present profile.
     keep, known = earlier()
     keep = {r[0]: keep[r[0]] for r in rows if r[0] in keep and len(titles.get(r[0], ())) < 8}
-    print("%d journals, %d words" % build(titles, pubmed | known & set(keep), keep))
+    basis = {r[0] for r in rows if len(r) < 12}     # not the journals that were added later
+    print("%d journals, %d words" % build(titles, pubmed | known & set(keep), keep, basis))
 
 
 if __name__ == "__main__":
