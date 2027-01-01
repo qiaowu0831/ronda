@@ -79,6 +79,11 @@ NAMES = {4210192535: "JAMA Pediatrics",
          4306557092: "Journal of Geriatric Cardiology",
          4306496843: "Korean Journal of Community Nutrition",
          118634233: "Zoological Research"}
+# engine.js knows these journals by name, so their names stay as they are, even if OpenAlex writes them differently one day.
+KEEP_NAME = {"Scientific Reports", "PLoS ONE", "Nature Communications", "Science Advances", "Advanced Science", "Proceedings of the National Academy of Sciences", "Nature", "Science",
+             "PNAS Nexus", "National Science Review", "The Innovation", "Heliyon", "iScience", "PeerJ", "Royal Society Open Science", "Humanities and Social Sciences Communications",
+             "Research", "Science Bulletin", "Journal of Advanced Research", "Annals of the New York Academy of Sciences",
+             "Philosophical Transactions of the Royal Society B: Biological Sciences", "Proceedings of the Royal Society B: Biological Sciences"}
 FIELDS = "id,display_name,issn,summary_stats,counts_by_year,topics,is_in_doaj,apc_usd,homepage_url,host_organization_name,type"
 TODAY = dt.date.today()
 KEY = os.environ.get("OPENALEX_KEY", "").strip()
@@ -147,8 +152,8 @@ def ready(s):
 
 
 def papers(s):
-    """Papers per year, from the last two years."""
-    return round(sum(y["works_count"] for y in s.get("counts_by_year") or [] if y["year"] >= TODAY.year - 1) / 2)
+    """Papers per year, from last year and the part of this year that has passed."""
+    return round(sum(y["works_count"] for y in s.get("counts_by_year") or [] if y["year"] >= TODAY.year - 1) / (1 + TODAY.timetuple().tm_yday / 365))
 
 
 def fields(s):
@@ -212,7 +217,7 @@ def row(s, old, names):
     home = s.get("homepage_url") or ""
     value, year = (old[3], old[4]) if old and old[4] else (round(scale(s) * ready(s), 1), "")
     number = int(s["id"].rsplit("/S", 1)[-1])
-    return [number, NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), value, year,
+    return [number, old[1] if old and old[1] in KEEP_NAME else NAMES.get(number) or re.sub(r"\s+", " ", s["display_name"]).strip(), " ".join(s.get("issn") or []), value, year,
             s.get("host_organization_name") or "", home if re.match(r"https?://", home) else "", s.get("apc_usd") or 0, int(bool(s.get("is_in_doaj"))), topics, papers(s),
             *(old[11:] if old else [LATE[number not in first()]])]
 

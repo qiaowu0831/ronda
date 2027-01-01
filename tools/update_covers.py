@@ -3,13 +3,16 @@
 
 The covers are not copied. The website loads each picture from its publisher, and
 this list only says which issues to ask for, newest first. Volume and issue
-numbers come from Crossref. Entries with "fixed" addresses (Cell, The Lancet, The
-BMJ) have no predictable address: open the journal's current issue, copy the
-address of the cover picture and put it in data/covers.json by hand.
+numbers come from Crossref. Three journals need another way:
+- The Lancet and Cell ("feed"): their news feed names the current issue, and its
+  number leads to a small picture of the cover at ScienceDirect. A sharper one can be
+  put in by hand as the first address under "fixed": open the current issue on the
+  journal's website and copy the address of the cover. It stays until the next issue.
+- The BMJ ("count"): Crossref does not know its issues, so the next numbers are tried.
 
   python3 tools/update_covers.py
 """
-import datetime as dt, json, threading, time, urllib.error, urllib.parse, urllib.request
+import datetime as dt, json, re, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -37,11 +40,11 @@ def address(c, volume, issue):
     return [a.replace("{v}", str(volume)).replace("{n}", str(issue)).replace("{y}", str(y0 + (volume - v0) // per)) for a in c["address"]]
 
 
-def state(url):
+def state(url, least=4000):
     """"yes" if there is a cover, "no" if there is none, "unknown" if the publisher is busy or refuses to answer."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Ronda journal finder"}), timeout=30) as r:
-            real = r.headers.get("content-type", "").startswith("image/") and len(r.read(4000)) == 4000      # some send a one-pixel picture instead
+            real = r.headers.get("content-type", "").startswith("image/") and len(r.read(least)) == least      # some send a one-pixel picture instead
             return "yes" if real else "no"
     except urllib.error.HTTPError as e:
         return "no" if e.code in (404, 410) else "unknown"
@@ -49,10 +52,41 @@ def state(url):
         return "unknown"
 
 
+def from_feed(c):
+    """The cover of the issue that the journal's news feed names. Nothing changes if it is already shown or has no picture yet."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(c["feed"], headers={"User-Agent": "Ronda journal finder"}), timeout=40) as r:
+            text = r.read().decode("utf-8", "replace")
+    except Exception as e:
+        return print(c["label"], "feed not read:", e, flush=True)
+    found = [re.search(rf"<prism:{tag}>\s*([^<]+?)\s*<", text) for tag in ("issueIdentifier", "volume", "number")]
+    if not all(found):
+        return print(c["label"], "feed without an issue number", flush=True)
+    number, volume, issue = re.sub(r"\W", "", found[0][1]), found[1][1], found[2][1]
+    url = f"https://ars.els-cdn.com/content/image/1-s2.0-{number}-cov200h.gif"
+    if number not in c["fixed"][0] and state(url, 1000) == "yes":
+        c["fixed"], c["issue"] = [url], f"volume {volume}, issue {issue}"
+    print(c["label"], c["issue"], flush=True)
+
+
+def by_count(c):
+    """The newest issue among the next ones, in the same volume or the one after it."""
+    volume, issue = c["issues"][0]
+    new, n = [], issue + 1
+    while n <= max([issue, *(i for _, i in new)]) + 3:         # until three numbers in a row have no cover
+        new += [(v, n) for v in (volume, volume + 1) if state(address(c, v, n)[0]) == "yes"]
+        n += 1
+    if new:
+        c["issues"] = [list(max(new))] + c["issues"][:1]
+    print(c["label"], c["issues"], flush=True)
+
+
 def refresh(c):
     """Newest issues first. Up to two older ones stay on the list, for days when a publisher's picture server is busy."""
-    if "fixed" in c:
-        return
+    if "feed" in c:
+        return from_feed(c)
+    if "count" in c:
+        return by_count(c)
     with crossref:
         issues = newest(c["issn"])
         time.sleep(1)

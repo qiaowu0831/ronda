@@ -7,8 +7,9 @@ authors who use it also put it in the title: "puberty" stands in the title of
 every fourth paper that mentions it, "quantified" in almost none. Ronda uses these
 weights to choose its search words and to rank the papers that were found.
 
-The use of words changes slowly, so running this by hand every year or two is
-enough. It takes about ten minutes. Words missing from the table count as rare.
+The use of words changes slowly, so GitHub runs this once a year. It takes about
+ten minutes. Words missing from the table count as rare. If the new table is very
+different from the present one, something went wrong, and the present one stays.
 
   python3 tools/update_topics.py
 """
@@ -78,11 +79,25 @@ def some_days():
     return sorted(days)
 
 
+def differs(new):
+    """How the weights of the 5,000 most frequent words of the present table have changed: share of words lost, mean difference."""
+    if not OUT.exists():
+        return 0, 0
+    old, now = json.loads(OUT.read_text()), dict(zip(new["words"].split(" "), new["weights"]))
+    pairs = [(x, now.get(w)) for w, x in list(zip(old["words"].split(" "), old["weights"]))[:5000]]
+    both = [abs(x - y) for x, y in pairs if y is not None]
+    return 1 - len(both) / len(pairs), sum(both) / max(1, len(both))
+
+
 def main():
     with ThreadPoolExecutor(4) as pool:
         table = build(pool.map(lambda d: count(read(d)), some_days()))
     if table["abstracts"] < 600 * DAYS:
         raise SystemExit("Too few abstracts were found, so the old file stays as it is.")
+    lost, change = differs(table)
+    print(f"{lost:.1%} of the frequent words lost, weights changed by {change:.2f} on average")
+    if lost > 0.05 or change > 0.4:
+        raise SystemExit("The new table is too different, so the old file stays as it is.")
     OUT.write_text(json.dumps(table, separators=(",", ":")) + "\n")
     print(f'{table["abstracts"]:,} abstracts, {len(table["weights"]):,} words')
 

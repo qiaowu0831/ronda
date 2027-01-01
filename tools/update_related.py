@@ -7,8 +7,9 @@ so that words used in the same kind of text get similar lists. The numbers are l
 about 130,000 papers in Europe PMC and the open calls in data/calls.json: the words of a title
 have to point to its own abstract, and not to the abstracts of 767 other papers.
 
-The use of words changes slowly, so running this by hand every year or two is enough. It takes
-about ten minutes and needs numpy (python3 -m pip install numpy).
+The use of words changes slowly, so GitHub runs this once a year. It takes about ten minutes and
+needs numpy (python3 -m pip install numpy). The new table is tested with papers it has not seen, and
+replaces the present one only if it finds the abstract of a title at least as well (see quality()).
 
   python3 tools/update_related.py
 """
@@ -23,6 +24,7 @@ import update_topics
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 SIZE, ROUNDS, BATCH, SHARP, SPEED = 64, 4, 768, 0.1, 0.02
+TEST = 5                         # groups of 768 papers that are kept back to test the new table
 FREQUENT, IN_CALLS = 200, 3      # a word is kept if it is in this many papers and in a call, or in this many calls
 STOP = set((update_topics.SKIP + " new novel recent research study studies include including used use approach role results methods conclusions background objective "
             "findings suggest further event events type types change changes health human disease diseases outcome outcomes factor factors associated association associations "
@@ -112,6 +114,27 @@ def compress(table, E):
     return {"updated": str(dt.date.today()), "size": E.shape[1], "least": float(size.min()), "words": " ".join(table), "vectors": base64.b64encode(raw.tobytes()).decode()}
 
 
+def unpack(d):
+    """The table of a saved file: words and numbers."""
+    raw = np.frombuffer(base64.b64decode(d["vectors"]), np.uint8).reshape(-1, d["size"] + 1)
+    return d["words"].split(" "), raw[:, 1:].view(np.int8) * 2.0 ** (raw[:, :1] / 8 + d["least"])
+
+
+def quality(file, pairs):
+    """Share of titles that are closer to their own abstract than to the abstracts of 767 other papers."""
+    table, E = unpack(file)
+    at, right = {w: i for i, w in enumerate(table)}, []
+
+    def subject(text):
+        n = Counter(at[w] for w in text if w in at)
+        v = sum((math.log1p(k) * E[i] for i, k in n.items()), np.zeros(E.shape[1]))
+        return v / (np.linalg.norm(v) + 1e-9)
+    for s in range(0, len(pairs) - BATCH + 1, BATCH):
+        U, W = (np.array([subject(p[k]) for p in pairs[s:s + BATCH]]) for k in (0, 1))
+        right.append(float(((U @ W.T).argmax(1) == np.arange(BATCH)).mean()))
+    return sum(right) / len(right)
+
+
 def call_pairs():
     calls = json.loads((DATA / "calls.json").read_text())["calls"]
     return [(words(c["title"]), [w for t in c["terms"] for w in words(t)]) for c in calls if c.get("terms")]
@@ -122,9 +145,16 @@ def main():
         papers = [p for day in pool.map(update_topics.read, update_topics.some_days()) for p in day if p[1]]
     if len(papers) < 600 * update_topics.DAYS:
         raise SystemExit("Too few abstracts were found, so the old file stays as it is.")
-    table, E = learn([(words(t), words(a)) for t, a in papers], call_pairs())
-    (DATA / "related.json").write_text(json.dumps(compress(table, E), separators=(",", ":")) + "\n")
-    print(f"{len(papers):,} papers, {len(table):,} words")
+    pairs = [(words(t), words(a)) for t, a in papers]
+    random.shuffle(pairs)
+    test, pairs = pairs[:TEST * BATCH], pairs[TEST * BATCH:]
+    table, E = learn(pairs, call_pairs())
+    path, new = DATA / "related.json", compress(table, E)
+    now, before = quality(new, test), quality(json.loads(path.read_text()), test) if path.exists() else 0
+    print(f"{len(papers):,} papers, {len(table):,} words. Titles that find their own abstract: {now:.1%}, with the present table {before:.1%}")
+    if now < before - 0.01:
+        raise SystemExit("The new table is worse, so the old file stays as it is.")
+    path.write_text(json.dumps(new, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":

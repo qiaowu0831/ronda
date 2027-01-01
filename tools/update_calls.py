@@ -654,6 +654,11 @@ def check():
         dead = [x for x, day in lists.items() if 14 < age(day) <= 28]
         if dead:
             notes.append(f"{label}: no answer from these lists for more than two weeks. Correct or remove them in data/sources.json: {', '.join(dead)}")
+    for name, days in (("recent", 7), ("journals", 15), ("covers", 15), ("words", 70), ("topics", 430), ("related", 430)):
+        path = DATA / f"{name}.json"
+        last = re.search(r'"updated": ?"([\d-]+)"', path.read_text()) if path.exists() else None
+        if last and age(last[1]) > days:
+            notes.append(f"data/{name}.json has not been updated since {last[1]}. See its job in the Actions tab.")
     by_hand = [c for c in json.loads((DATA / "manual_calls.json").read_text()) if (c.get("deadline") or "9") >= TODAY.isoformat()]
     late = [c for c in by_hand if 0 <= KEEP_DAYS[bool(c.get("deadline"))] - age(c["checked"]) < 14]
     if late:
