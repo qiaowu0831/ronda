@@ -87,5 +87,11 @@
 </main>
 
 <footer class="one"><p class="copyright">版权所有 2026，<a href="https://qiaowu0831.github.io/zh.html">吴乔</a>。Ronda 与 Clarivate 没有关联。<a href="zh.html">返回 Ronda</a></p></footer>
+<script>
+/* The yearly update in June also moves the years in the formula. */
+fetch("data/articles.json").then(r => r.json()).then(({ year }) => {
+  for (const e of document.querySelectorAll(".formula, .formula + .hint")) e.outerHTML = e.outerHTML.replace(/\b20\d\d\b/g, y => +y + year - 2025);
+}).catch(() => {});
+</script>
 </body>
 </html>

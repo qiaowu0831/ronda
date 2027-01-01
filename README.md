@@ -115,15 +115,15 @@ The weights were chosen with the help of these papers, so results for new papers
 | `data/articles.json` | numbers of papers used for the impact | `tools/update_journals.py` | once a year from June on |
 | `data/recent.json` | what each journal published most in the last 12 months | `tools/update_recent.py` | every day, up to 900 journals; the first journals again after two weeks, the others after four |
 | `data/words.json` | word profiles | `tools/update_words.py` | every month |
-| `data/topics.json` | how telling a word is | `tools/update_topics.py` | by hand, every year or two |
-| `data/related.json` | which words belong together | `tools/update_related.py` | by hand, every year or two |
+| `data/topics.json` | how telling a word is | `tools/update_topics.py` | once a year, if the new table passes a check |
+| `data/related.json` | which words belong together | `tools/update_related.py` | once a year, if the new table is at least as good |
 | `data/covers.json` | which journal covers to show | `tools/update_covers.py` | every Monday |
 
-GitHub runs the daily, weekly and monthly updates by itself and saves the new files. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. GitHub pauses updates in projects without any activity for 60 days, but the daily saving counts as activity. If they ever stand still, turn them back on in the Actions tab.
+GitHub runs all updates by itself and saves the new files. The website then shows them within a few minutes, without any other step. Each update has a second start time, because GitHub sometimes skips one. The second start does nothing if the first one worked. The yearly tables are tried every month once they are a year old. If an update fails, the old file stays and GitHub sends an e-mail to the owner. GitHub pauses updates in projects without any activity for 60 days, but the daily saving counts as activity. If they ever stand still, turn them back on in the Actions tab.
 
 The journal table and the list of recent topics are the only parts that use OpenAlex, whose data are free to copy (CC0). They do so in the background. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
-- **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. Volume and issue numbers are refreshed every week, except for *The Lancet*, *Cell* and *The BMJ*, whose picture addresses cannot be predicted. For these, open the current issue, copy the address of the cover picture and paste it under `fixed` in `data/covers.json`. A journal whose cover cannot be loaded is left out of the gallery.
+- **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. The newest issue of each journal is looked up every week. For *The Lancet* and *Cell*, only a small picture can be found automatically. For a sharper one, open the current issue, copy the address of the cover picture and paste it as the first address under `fixed` in `data/covers.json`. It is replaced with the next issue. This is optional. A journal whose cover cannot be loaded is left out of the gallery.
 
 ## Where the open calls come from
 
@@ -146,7 +146,7 @@ BMJ, Sage, APA, Elsevier, Wiley and Oxford do not let programs read their pages,
 - Frontiers has up to 40 pages of topics per journal. The first three pages are read every day, and the whole list once a week, a seventh of the journals each day. Topics whose deadline has passed but that still take papers are shown as "closing soon".
 - If a list cannot be read, its known calls stay, with the date when they were last confirmed. The same happens if a publisher suddenly shows less than half of its calls, because its page has probably changed.
 - A call that nobody has confirmed for 60 days is no longer shown. Without a deadline, the limit is 30 days. The web page applies this rule itself, so it also works if the updates stand still. It applies to calls added by hand as well.
-- On Mondays, `python3 tools/update_calls.py --check` looks for problems: a publisher not read for more than three days, a list without an answer for more than two weeks, or calls added by hand that are about to disappear. If it finds one, the run is marked as failed, and GitHub sends an e-mail to the owner. The message is at the end of the run in the Actions tab.
+- On Mondays, `python3 tools/update_calls.py --check` looks for problems: a publisher not read for more than three days, a list without an answer for more than two weeks, calls added by hand that are about to disappear, or a data file that stands still. If it finds one, the run is marked as failed, and GitHub sends an e-mail to the owner. The message is at the end of the run in the Actions tab.
 - `python3 tools/test_update_calls.py` checks these rules without using the internet.
 
 - **Which journals are checked:** edit `data/sources.json`.
