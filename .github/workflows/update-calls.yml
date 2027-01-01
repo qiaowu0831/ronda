@@ -9,14 +9,14 @@ on:
 permissions:
   contents: write
 
-concurrency: update-data
+concurrency: ${{ github.workflow }}
 
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Collect open calls
         run: python3 tools/update_calls.py ${{ github.event_name == 'schedule' && '--missing' || '' }}
       - name: Save the new list

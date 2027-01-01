@@ -9,14 +9,14 @@ on:
 permissions:
   contents: write
 
-concurrency: update-data
+concurrency: ${{ github.workflow }}
 
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: See if this was already done
         id: check
         run: |

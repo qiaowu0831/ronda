@@ -1,0 +1,45 @@
+name: Rebuild word tables
+
+on:
+  schedule:
+    - cron: "41 1 12 * *"  # on the twelfth of every month, 01:41 UTC; does nothing until the tables are a year old
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: ${{ github.workflow }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: See if the tables are a year old
+        id: check
+        run: |
+          last=$(grep -oh '"updated": *"[0-9-]*"' data/topics.json data/related.json | grep -o '[0-9]*-[0-9]*-[0-9]*' | sort | head -1)
+          since=$(date -u -d '360 days ago' +%F)
+          if [ "${{ github.event_name }}" = schedule ] && [[ ! "$last" < "$since" ]]; then
+            echo "Updated on $last, so it is too early."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Count how telling each word is
+        if: steps.check.outputs.skip != 'true'
+        run: python3 tools/update_topics.py
+      - name: Learn which words belong together
+        if: ${{ !cancelled() && steps.check.outputs.skip != 'true' }}
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet numpy
+          .venv/bin/python tools/update_related.py
+      - name: Save the new tables
+        if: ${{ !cancelled() && steps.check.outputs.skip != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/topics.json data/related.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Rebuild word tables"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 10; done; exit 1
