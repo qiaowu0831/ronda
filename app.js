@@ -30,9 +30,8 @@
   const link = (text, url, spec = "a") => safeUrl(url) ? el(spec, { href: url, target: "_blank", rel: "noopener" }, text) : el("span", null, text);
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
   const official = id => { const [issn] = Engine.journals.get(id).issns; return "https://mjl.clarivate.com" + (issn ? `/search-results?issn=${issn}` : ""); };   // Clarivate's free journal list
-  const webSearch = q => say("https://www.google.com/search?q=", "https://www.bing.com/search?q=") + encodeURIComponent(q);   // Google does not open in mainland China
-  const IMPACT = new URL(say("impact.html", "impact-zh.html"), location.href).href;
-  const niceDate = iso => new Date(iso + "T12:00:00").toLocaleDateString(say("en-GB", "zh-CN"), { day: "numeric", month: "long", year: "numeric" });
+  const webSearch = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
+  const niceDate = (iso, place = "en-GB") => new Date(iso + "T12:00:00").toLocaleDateString(place, { day: "numeric", month: "long", year: "numeric" });
 
   let state = null, run = null, matched = [], everyCall = [], view = "special", wanted = "", limit = 10, aim = 65, minImpact = 0;
   let callData = { calls: [], status: {} };
@@ -52,7 +51,7 @@
     const from = Object.keys(by).sort((a, b) => by[b] - by[a]);
     $("callStatus").textContent = d.calls.length
       ? say(`${d.calls.length.toLocaleString("en-US")} open calls on file, from ${from.slice(0, 4).join(", ")}${from.length > 4 ? ` and ${from.length - 4} other publishers` : ""}. Last updated ${niceDate(d.updated)}.`,
-        `目前收录 ${d.calls.length.toLocaleString("en-US")} 条征稿，来自 ${from.slice(0, 4).join("、")}${from.length > 4 ? ` 等 ${from.length} 家出版社` : ""}。更新于 ${niceDate(d.updated)}。`) : "";
+        `目前收录 ${d.calls.length.toLocaleString("en-US")} 条征稿，来自 ${from.slice(0, 4).join("、")}${from.length > 4 ? ` 等 ${from.length} 家出版社` : ""}。更新于 ${niceDate(d.updated, "zh-CN")}。`) : "";
   }).catch(() => { $("callStatus").textContent = say("The list of open calls could not be loaded, so special issues will not be shown.", "征稿列表未能加载，因此不会显示专刊。"); });
   const relatedReady = load("data/related.json").then(Engine.setRelated).catch(() => { /* open calls are then matched by shared words only */ });
   const recentReady = load("data/recent.json").then(Engine.setRecent).catch(() => { /* the topics of all years are shown instead */ });
@@ -63,13 +62,13 @@
     await Promise.allSettled([tableReady, callsReady]);
     const name = card.name || card.label, same = x => Engine.nameKey(x) === Engine.nameKey(name);
     const j = [...Engine.journals.values()].find(x => same(x.name)), calls = callData.calls.filter(c => j ? c.ids.includes(j.id) : c.journals.some(same));
-    const box = $("about-journal"), cover = card.cover && el("div.cover", null, el("img", { referrerpolicy: "no-referrer", src: card.cover, alt: say(`Cover of ${card.label}, ${card.issue}`, `${card.label} 封面，${card.issue}`) }));
+    const box = $("about-journal"), cover = card.cover && el("div.cover", null, el("img", { referrerpolicy: "no-referrer", src: card.cover, alt: `Cover of ${card.label}, ${card.issue}` }));
     const line = (name, value) => value ? [el("dt", null, name), el("dd", null, value)] : [];
     box.replaceChildren(cover || "", el("div.in", null, el("h2", { id: "dj-name" }, card.label),
       card.name && !same(card.label) ? el("p.hint", null, card.name) : null,
-      el("dl", null, line(say("Scope", "范围"), card.scope), line(say("Since", "创刊"), String(card.since)), line(say("Cover", "封面"), card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line(say("Impact index", "影响力指数"), j && el("span", null, link(j.impact >= 20 ? "20+" : say("about ", "约 ") + about(j.impact), IMPACT), say(", ", "，"), link(say("impact factor", "影响因子"), official(j.id)))), line(say("Publisher", "出版社"), j && j.publisher),
-        line(say("Fee", "费用"), j && j.apc ? say(`up to $${j.apc.toLocaleString("en-US")} for open access`, `开放获取最高 ${j.apc.toLocaleString("en-US")} 美元`) : ""), line(say("Open calls", "征稿"), calls.length ? el("span", null, calls.slice(0, 3).flatMap((c, i) => [i ? el("br") : null, link(c.title, c.url)])) : "")),
-      el("div.row", null, j && safeUrl(j.home) ? link(say("Journal website", "期刊官网"), j.home, "a.solid") : el("span"), el("button.text", { type: "button", onclick: () => box.close() }, say("Close", "关闭")))));
+      el("dl", null, line("Scope", card.scope), line("Since", String(card.since)), line("Cover", card.cover && card.issue[0].toUpperCase() + card.issue.slice(1)), line("Impact index", j && el("span", null, link(j.impact >= 20 ? "20+" : `about ${about(j.impact)}`, new URL(say("impact.html", "impact-zh.html"), location.href).href), ", ", link("impact factor", official(j.id)))), line("Publisher", j && j.publisher),
+        line("Fee", j && j.apc ? `up to $${j.apc.toLocaleString("en-US")} for open access` : ""), line("Open calls", calls.length ? el("span", null, calls.slice(0, 3).flatMap((c, i) => [i ? el("br") : null, link(c.title, c.url)])) : "")),
+      el("div.row", null, j && safeUrl(j.home) ? link("Journal website", j.home, "a.solid") : el("span"), el("button.text", { type: "button", onclick: () => box.close() }, "Close"))));
     box.showModal();
   })).catch(() => { $("fan").hidden = true; });
   $("about-journal").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
@@ -211,7 +210,7 @@
     const extra = $("data").value.trim();
     const input = {
       title, abstract: extra ? `${extra}. ${abstract}` : abstract, kind: $("kind").value,
-      authors: Engine.parseAuthors($("authors").value.replace(/[，、]/g, ", ").replace(/；/g, ";")), dois: Reader.cleanDois($("refs").value),
+      authors: Engine.parseAuthors($("authors").value), dois: Reader.cleanDois($("refs").value),
       parts: paper && $("useWhole").checked ? paper.parts : null
     };
     $("results").hidden = true;
@@ -260,7 +259,7 @@
     realistic: [say("Realistic", "稳妥"), typical => say(`Typical impact for work like yours, here about ${typical.toFixed(1)}.`, `影响力处于同类研究的常见水平，此处约为 ${typical.toFixed(1)}。`)],
     safe: [say("Safe", "保底"), () => say("Lower impact, still a good match on topic.", "影响力较低，但主题仍然匹配。")]
   };
-  const kindOf = r => r.wide ? say("interdisciplinary", "综合性期刊") : say("specialized", "专业期刊");
+  const kindOf = r => r.wide ? "interdisciplinary" : "specialized";
   const current = () => Engine.rank(state, { aim: aim / 100, minImpact, calls: matched });
   /* Journals that were not looked at closely yet get their complete list of similar papers a moment after they are shown. */
   const shown = new Map();
@@ -332,7 +331,7 @@
     $("kinds").replaceChildren(...Object.entries(KINDS).map(([id, k]) => tab(id, el("b", null, k[0]), el("small", null, say(`${k[1]}, ${found[id].length} found`, `${k[1]}，共 ${found[id].length} 种`)))));
     $("tabs").replaceChildren(el("span", null, say("Both kinds, by impact:", "两类合并，按影响力：")), ...Object.entries(TIERS).map(([id, t]) => tab(id, `${t[0]} ${tiers[id].length}`)), tab("calls", `${say("Open calls", "征稿")} ${matched.length}`));
     $("aimBox").classList.toggle("off", !KINDS[view]);      // the slider only changes the two main lists
-    const hint = view === "calls" ? say("Search all open calls by topic or journal", "用英文主题词或刊名搜索全部征稿") : say("Find a journal, such as Nature Communications, and see its place", "输入英文刊名，查看其排名");
+    const hint = view === "calls" ? say("Search all open calls by topic or journal", "按主题或刊名搜索全部征稿") : say("Find a journal, such as Nature Communications, and see its place", "输入刊名，例如 Nature Communications，查看其排名");
     $("find").placeholder = hint;
     $("find").setAttribute("aria-label", hint);
     if (view === "calls") return drawCalls();
@@ -346,20 +345,17 @@
       all.length > some.length ? el("button.more", { type: "button", onclick: () => { limit += 10; draw(); } }, say(`Show more (${all.length - some.length})`, `显示更多（${all.length - some.length}）`)) : "",
       view === "special" && state.unlisted.length ? el("p.tip", { style: "margin-top:20px" }, say(`Also published papers like yours, but Ronda has no details on them yet: ${state.unlisted.slice(0, 6).join(", ")}.`, `以下期刊也发表过相似论文，但 Ronda 暂无其详细信息：${state.unlisted.slice(0, 6).join("、")}。`)) : "");
   }
-  const DUE = { "abstracts due": "摘要截止", "proposals due": "选题提案截止", "proposals due around": "选题提案截止，约", "letters of intent due": "意向书截止" };
-  const deadline = c => c.deadline ? `${say(c.due || "deadline", DUE[c.due] || "截止日期")} ${niceDate(c.deadline)}` : c.soon ? say("closing soon", "即将截止") : say("no deadline given", "未注明截止日期");
-  const source = c => c.manual && !c.confirmed ? say("Found by web search, not yet confirmed on the publisher's page.", "通过网络搜索找到，尚未在出版社页面上确认。")
-    : c.via ? say(`Listed by ${c.via} on ${niceDate(c.checked)}.`, `${niceDate(c.checked)}见于 ${c.via}。`) : say(`Confirmed open on ${niceDate(c.checked)}.`, `${niceDate(c.checked)}确认仍在征稿。`);
+  const deadline = c => c.deadline ? `${c.due || "deadline"} ${niceDate(c.deadline)}` : c.soon ? "closing soon" : "no deadline given";
+  const source = c => c.manual && !c.confirmed ? "Found by web search, not yet confirmed on the publisher's page."
+    : c.via ? `Listed by ${c.via} on ${niceDate(c.checked)}.` : `Confirmed open on ${niceDate(c.checked)}.`;
   /* The place of the journals that were searched for, with the current slider, also when they match too weakly to be suggested. */
   function drawFound(special, wide, rest) {
     const found = Engine.findJournals(wanted), some = found.slice(0, limit), weak = new Map(rest.map(r => [r.id, r]));
     const one = j => {
       const list = j.wide ? wide : special, i = list.findIndex(r => r.id === j.id), r = i < 0 ? weak.get(j.id) : list[i];
-      if (i >= 0) return card(r, i, say(`Place ${i + 1} of ${list.length} ${kindOf(r)} journals. Without impact, it would be at place ${1 + list.filter(x => x.fit - x.late > r.fit - r.late).length}.`,
-        `在 ${list.length} 种${kindOf(r)}中排第 ${i + 1}。若不计影响力，则排第 ${1 + list.filter(x => x.fit - x.late > r.fit - r.late).length}。`), some.length === 1);
-      return card(r, null, r.reviews ? say("Not in your list, because it publishes reviews only.", "不在列表中，因为该期刊只发表综述。") : !r.weak ? say("Not in your list, because its impact is below your minimum.", "不在列表中，因为其影响力低于你设定的最低值。")
-        : say(`Not among the ${special.length} suggested specialized journals, because little of the work closest to yours appeared there and its usual topics are different.`,
-          `不在推荐的 ${special.length} 种专业期刊之列，因为与你的论文最接近的研究很少发表在这里，而且其常见主题不同。`), some.length === 1);
+      if (i >= 0) return card(r, i, `Place ${i + 1} of ${list.length} ${kindOf(r)} journals. Without impact, it would be at place ${1 + list.filter(x => x.fit - x.late > r.fit - r.late).length}.`, some.length === 1);
+      return card(r, null, r.reviews ? "Not in your list, because it publishes reviews only." : !r.weak ? "Not in your list, because its impact is below your minimum."
+        : `Not among the ${special.length} suggested specialized journals, because little of the work closest to yours appeared there and its usual topics are different.`, some.length === 1);
     };
     const other = state.unlisted.filter(x => Engine.nameKey(x).includes(Engine.nameKey(wanted)));
     $("list").replaceChildren(
@@ -371,23 +367,23 @@
   }
 
   const isWide = id => !!id && !!Engine.journals.get(id).wide;
-  const several = (names, most) => names.slice(0, most).join(say(", ", "、")) + (names.length > most ? say(" and others", " 等") : "");
-  const where = (c, most) => several(c.journals, most) + say(", ", "，") + deadline(c);
+  const several = (names, most) => `${names.slice(0, most).join(", ")}${names.length > most ? " and others" : ""}`;
+  const where = (c, most) => `${several(c.journals, most)}, ${deadline(c)}`;
   /* The best matching calls of the same kind of journal stand above the journals, also when their journal is further down or not
    * on the list. The place of the journal is given, so that everybody can see how the calls and the list belong together. */
   function bestCalls(rows, wide) {
     const calls = matched.filter(c => c.ids.some(id => isWide(id) === wide)), place = new Map(rows.map((r, i) => [r.id, i + 1]));
     const placed = c => {
       const list = c.journals.map((name, i) => ({ name, at: place.get(c.ids[i]) || Infinity, kind: isWide(c.ids[i]) === wide })).sort((a, b) => a.at === b.at ? b.kind - a.kind : a.at - b.at);
-      return `${several(list.map(x => x.at < Infinity ? x.name + say(` (place ${x.at})`, `（第 ${x.at} 位）`) : x.name), 2)}${list[0].at < Infinity ? "" : say(" (not in your list)", "（不在列表中）")}${say(", ", "，")}${deadline(c)}`;
+      return `${several(list.map(x => x.at < Infinity ? `${x.name} (place ${x.at})` : x.name), 2)}${list[0].at < Infinity ? "" : " (not in your list)"}, ${deadline(c)}`;
     };
     if (!calls.length) return "";
     return el("section.open", null, el("h3", null, say(`Open calls ${calls[0].close ? "that may fit" : "on related topics"}${wide ? " in interdisciplinary journals" : ""}`, `${wide ? "综合性期刊中" : ""}${calls[0].close ? "可能适合的征稿" : "相关主题的征稿"}`)),
-      calls.slice(0, 3).map(c => el("p.call", null, link(c.title, c.url), el("small", null, placed(c)))),
+      calls.slice(0, 3).map(c => el("p.call", { lang: "en" }, link(c.title, c.url), el("small", null, placed(c)))),
       el("button.text", { type: "button", onclick: () => show("calls") }, matched.length > 3 ? say(`All ${matched.length} open calls, close and loosely related`, `查看全部 ${matched.length} 条征稿，包括关联较弱的`) : say("Search all open calls", "搜索全部征稿")));
   }
-  const callItem = c => el("li", null, link(c.title, c.url), el("small", null, where(c, 3)),
-    c.shared && c.shared.length ? el("small", null, say(`In common with your paper: ${c.shared.join(", ")}`, `与你的论文的共同点：${c.shared.join("、")}`)) : null, el("small", null, source(c)));
+  const callItem = c => el("li", { lang: "en" }, link(c.title, c.url), el("small", null, where(c, 3)),
+    c.shared && c.shared.length ? el("small", null, `In common with your paper: ${c.shared.join(", ")}`) : null, el("small", null, source(c)));
   function drawCalls() {
     let calls = matched, tip = say("Special issues now accepting papers. Confirm the deadline on the journal's page.", "以下专刊正在征稿，截止日期请以期刊官网为准。");
     if (wanted.length > 1) {
@@ -411,42 +407,41 @@
   function reasons(r) {
     const out = [];
     const close = r.similar.filter(p => p.close).length;
-    if (r.similar.length) out.push(close === r.similar.length ? say(`${plural(close, "paper")} very close to yours`, `${close} 篇论文与你的非常接近`)
-      : say(`${plural(r.similar.length, "related paper")}${close ? `, ${close} very close to yours` : ""}`, `${r.similar.length} 篇相关论文${close ? `，其中 ${close} 篇与你的非常接近` : ""}`));
-    if (r.close) out.push(say("content close to yours", "发表内容与你的论文接近"));
+    if (r.similar.length) out.push(close === r.similar.length ? `${plural(close, "paper")} very close to yours` : `${plural(r.similar.length, "related paper")}${close ? `, ${close} very close to yours` : ""}`);
+    if (r.close) out.push("content close to yours");
     if (r.group.length) {
       const names = [...new Set(r.group.flatMap(p => p.names))];
-      out.push(say(`${plural(r.group.length, "recent paper")} by ${several(names, 3)}`, `${several(names, 3)} 近年在此发表 ${r.group.length} 篇论文`));
+      out.push(`${plural(r.group.length, "recent paper")} by ${names.slice(0, 3).join(", ")}${names.length > 3 ? " and others" : ""}`);
     }
-    if (r.citedCount) out.push(say(`you cite it ${r.citedCount === 1 ? "once" : r.citedCount + " times"}`, `你引用了 ${r.citedCount} 次`));
-    if (r.few) out.push(say("few of its papers are in PubMed, so its match may be too low", "PubMed 收录其论文较少，匹配度可能偏低"));
-    if (!out.length && r.wide && state.count) out.push(say("no related papers found in the last five years", "近五年没有找到相关论文"));
+    if (r.citedCount) out.push(`you cite it ${r.citedCount === 1 ? "once" : r.citedCount + " times"}`);
+    if (r.few) out.push("few of its papers are in PubMed, so its match may be too low");
+    if (!out.length && r.wide && state.count) out.push("no related papers found in the last five years");
     return out;
   }
-  const sentence = s => s ? s[0].toUpperCase() + s.slice(1) + say(".", "。") : "";
+  const sentence = s => s ? s[0].toUpperCase() + s.slice(1) + "." : "";
   /* "place" is shown when a journal was searched for. Without a number i it is not among the suggestions. */
   function card(r, i, place, open) {
-    const paper = (p, tail) => el("li", null, link(p.title || say("Untitled", "无标题"), p.url), ` (${tail})`), match = Math.round(r.relative * 100);
+    const paper = (p, tail) => el("li", null, link(p.title || "Untitled", p.url), ` (${tail})`), match = Math.round(r.relative * 100);
     const similar = el("ul", null, r.similar.slice(0, SOME).map(p => paper(p, p.year)));
-    const more = r.similar.length > SOME ? el("button.text", { type: "button", onclick: e => { similar.append(...r.similar.slice(SOME).map(p => paper(p, p.year))); similar.children[SOME].querySelector("a, span").focus(); e.currentTarget.remove(); } }, say(`Show all ${r.similar.length}`, `显示全部 ${r.similar.length} 篇`)) : null;
-    const node = el("article", null, el("div.no", null, i === null ? "" : String(i + 1)),
+    const more = r.similar.length > SOME ? el("button.text", { type: "button", onclick: e => { similar.append(...r.similar.slice(SOME).map(p => paper(p, p.year))); similar.children[SOME].querySelector("a, span").focus(); e.currentTarget.remove(); } }, `Show all ${r.similar.length}`) : null;
+    const node = el("article", { lang: "en" }, el("div.no", null, i === null ? "" : String(i + 1)),
       el("div", null,
-        el("h3", null, r.name, "\u2002", r.wide && (TIERS[view] || wanted.length > 1) ? el("span.kind", null, say("Interdisciplinary", "综合性")) : null),
-        el("small", null, [r.publisher, r.doaj ? say("open access", "开放获取") : "", r.apc ? say(`fee up to $${r.apc.toLocaleString("en-US")}`, `费用最高 ${r.apc.toLocaleString("en-US")} 美元`) : ""].filter(Boolean).join(say(", ", "，"))),
+        el("h3", null, r.name, "\u2002", r.wide && (TIERS[view] || wanted.length > 1) ? el("span.kind", null, "Interdisciplinary") : null),
+        el("small", null, [r.publisher, r.doaj ? "open access" : "", r.apc ? `fee up to $${r.apc.toLocaleString("en-US")}` : ""].filter(Boolean).join(", ")),
         place ? el("p.place", null, place) : null,
-        el("p.why", null, sentence(reasons(r).join(say("; ", "；")))),
-        r.calls.slice(0, 3).map(c => link(say(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, `${c.close ? "征稿" : "关联较弱的征稿"}：${c.title}，${deadline(c)}`), c.url, "a.call")),
-        el("details", { open },  el("summary", null, say("Details", "详情")),
-          r.similar.length ? [el("h4", null, say("Related papers of the last five years", "近五年的相关论文")), similar, more] : null,
-          r.group.length ? [el("h4", null, say("From your group", "来自你的团队")), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
-          r.recent.length ? [el("h4", null, say("What it publishes most recently", "近期发表最多的主题")), el("div", null, r.recent.join(", "))]
-            : r.topics.length ? [el("h4", null, say("What it publishes most, all years", "历年发表最多的主题")), el("div", null, r.topics.join(", "))] : null,
+        el("p.why", null, sentence(reasons(r).join("; "))),
+        r.calls.slice(0, 3).map(c => link(`${c.close ? "Open call" : "Loosely related open call"}: ${c.title}, ${deadline(c)}`, c.url, "a.call")),
+        el("details", { open },  el("summary", null, "Details"),
+          r.similar.length ? [el("h4", null, "Related papers of the last five years"), similar, more] : null,
+          r.group.length ? [el("h4", null, "From your group"), el("ul", null, r.group.slice(0, 5).map(p => paper(p, [p.names.join(", "), p.year].filter(Boolean).join(", "))))] : null,
+          r.recent.length ? [el("h4", null, "What it publishes most recently"), el("div", null, r.recent.join(", "))]
+            : r.topics.length ? [el("h4", null, "What it publishes most, all years"), el("div", null, r.topics.join(", "))] : null,
           el("div.links", null,
-            safeUrl(r.home) ? link(say("Journal website", "期刊官网"), r.home) : null,
-            link(say("Aims and scope", "宗旨与范围"), webSearch(`"${r.name}" journal aims and scope`)),
-            link(say("Search open calls", "搜索征稿"), webSearch(`"${r.name}" call for papers special issue ${new Date().getFullYear()} ${new Date().getFullYear() + 1}`))))),
-      el("div.num", null, el("b", null, about(r.impact)), el("small", null, link(say("recent impact index", "近期影响力指数"), IMPACT)), el("small", null, el("a", { href: official(r.id), target: "_blank", rel: "noopener", title: say("Opens the journal in Clarivate's Master Journal List. The official impact factor is on its profile page, after a free login.", "在 Clarivate 的 Master Journal List 中打开该期刊。免费登录后，可在其介绍页查看官方影响因子。"), "aria-label": say(`Official impact factor of ${r.name}`, `${r.name} 的官方影响因子`) }, say("check impact factor", "查看影响因子"))),
-        el("div.meter", { role: "img", "aria-label": say(`Match ${match} of 100`, `匹配度 ${match}，满分 100`) }, el("i", { style: `width:${match}%` })), el("small", null, `${say("match", "匹配度")} ${match}`)));
+            safeUrl(r.home) ? link("Journal website", r.home) : null,
+            link("Aims and scope", webSearch(`"${r.name}" journal aims and scope`)),
+            link("Search open calls", webSearch(`"${r.name}" call for papers special issue ${new Date().getFullYear()} ${new Date().getFullYear() + 1}`))))),
+      el("div.num", null, el("b", null, about(r.impact)), el("small", null, link("recent impact index", new URL(say("impact.html", "impact-zh.html"), location.href).href)), el("small", null, el("a", { href: official(r.id), target: "_blank", rel: "noopener", title: "Opens the journal in Clarivate's Master Journal List. The official impact factor is on its profile page, after a free login.", "aria-label": `Official impact factor of ${r.name}` }, "check impact factor")),
+        el("div.meter", { role: "img", "aria-label": `Match ${match} of 100` }, el("i", { style: `width:${match}%` })), el("small", null, `match ${match}`)));
     shown.set(r.id, { node, args: [i, place] });
     return node;
   }
@@ -455,17 +450,15 @@
   const listed = () => { const all = current(); return (all.tiers[view] || all[KINDS[view] ? view : "special"]).slice(0, Math.max(limit, 25)); };
   async function copy(e) {
     const b = e.target;
-    const text = listed().map((r, i) => say(`${i + 1}. ${r.name} (${kindOf(r)}, impact ${about(r.impact)}, ${r.tier}): ${reasons(r).join("; ")}${r.calls[0] ? `; ${r.calls[0].close ? "" : "loosely related "}open call: ${r.calls[0].title}` : ""}`,
-      `${i + 1}. ${r.name}（${kindOf(r)}，影响力 ${about(r.impact)}，${TIERS[r.tier][0]}）：${reasons(r).join("；")}${r.calls[0] ? `；${r.calls[0].close ? "" : "关联较弱的"}征稿：${r.calls[0].title}` : ""}`)).join("\n");
+    const text = listed().map((r, i) => `${i + 1}. ${r.name} (${kindOf(r)}, impact ${about(r.impact)}, ${r.tier}): ${reasons(r).join("; ")}${r.calls[0] ? `; ${r.calls[0].close ? "" : "loosely related "}open call: ${r.calls[0].title}` : ""}`).join("\n");
     try { await navigator.clipboard.writeText(text); b.textContent = say("Copied", "已复制"); } catch { b.textContent = say("Copying is blocked in this browser", "此浏览器禁止复制"); }
     setTimeout(() => { b.textContent = say("Copy list", "复制列表"); }, 2000);
   }
   function csv() {
     // A leading apostrophe stops spreadsheet programs from running text as a formula.
     const q = v => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-    const head = say(["Rank", "Journal", "Kind", "Impact group", "Recent impact index", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"],
-      ["排名", "期刊", "类型", "影响力分组", "近期影响力指数", "匹配度（0-100）", "出版社", "相关论文", "团队论文", "引用次数", "征稿", "截止日期", "官网"]);
-    const body = listed().map((r, i) => [i + 1, r.name, r.wide ? say("Interdisciplinary", "综合性期刊") : say("Specialized", "专业期刊"), TIERS[r.tier][0], about(r.impact), Math.round(r.relative * 100), r.publisher, r.similar.length, r.group.length, r.citedCount, r.calls[0]?.title, r.calls[0]?.deadline, r.home]);
+    const head = ["Rank", "Journal", "Kind", "Impact group", "Recent impact index", "Match (0-100)", "Publisher", "Related papers", "Your group's papers", "Times cited", "Open call", "Deadline", "Website"];
+    const body = listed().map((r, i) => [i + 1, r.name, r.wide ? "Interdisciplinary" : "Specialized", r.tier[0].toUpperCase() + r.tier.slice(1), about(r.impact), Math.round(r.relative * 100), r.publisher, r.similar.length, r.group.length, r.citedCount, r.calls[0]?.title, r.calls[0]?.deadline, r.home]);
     const url = URL.createObjectURL(new Blob(["\ufeff" + [head, ...body].map(x => x.map(q).join(",")).join("\r\n")], { type: "text/csv" }));
     el("a", { href: url, download: "ronda-journals.csv" }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

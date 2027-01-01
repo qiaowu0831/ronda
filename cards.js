@@ -9,7 +9,7 @@ const Cards = (() => {
     return c.issues.flatMap(([v, n]) => {
       const [v0, y0, per] = c.year || [v, 0, 1], fill = a => a.replace("{v}", v).replace("{n}", n).replace("{y}", y0 + Math.floor((v - v0) / per));
       const light = c.light && c.light[`${v}/${n}`];                      // a smaller picture, known for some issues
-      return [...(light ? [light] : []), ...c.address.map(fill)].map(url => ({ url, issue: say(`volume ${v}, issue ${n}`, `第 ${v} 卷第 ${n} 期`) }));
+      return [...(light ? [light] : []), ...c.address.map(fill)].map(url => ({ url, issue: `volume ${v}, issue ${n}` }));
     });
   }
   const PATIENCE = 6000;      // milliseconds before the next address is tried

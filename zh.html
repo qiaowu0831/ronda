@@ -12,7 +12,7 @@
 <link rel="canonical" href="https://qiaowu0831.github.io/ronda/zh.html">
 <link rel="alternate" hreflang="en" href="https://qiaowu0831.github.io/ronda/">
 <link rel="alternate" hreflang="zh-CN" href="https://qiaowu0831.github.io/ronda/zh.html">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header>
@@ -68,7 +68,8 @@
         <button type="submit" id="go"><svg class="ring" viewBox="50 53 54 54" aria-hidden="true"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5"/></svg><span>查找期刊</span></button>
       </div>
     </form>
-    <p class="note" id="fileNote" aria-live="polite">填写英文标题和摘要就够了，上传稿件只会补充少量细节。Word 和 PDF 文件只在你的电脑上读取，不会上传。 <button type="button" class="text" id="example">试用示例</button></p>
+    <p class="note" id="english">目前仅支持英文检索，请使用英文标题、摘要和稿件。</p>
+    <p class="note" id="fileNote" aria-live="polite">填写标题和摘要就够了，上传稿件只会补充少量细节。Word 和 PDF 文件只在你的电脑上读取，不会上传。 <button type="button" class="text" id="example">试用示例</button></p>
     <div id="wait" hidden>
       <svg class="ring" viewBox="50 53 54 54" aria-hidden="true"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5"/></svg>
       <p id="waitText" role="status"></p>
@@ -94,7 +95,7 @@
   </section>
 </main>
 
-<dialog id="about-journal" aria-labelledby="dj-name"></dialog>
+<dialog id="about-journal" lang="en" aria-labelledby="dj-name"></dialog>
 
 <footer id="about">
   <div>
@@ -108,10 +109,10 @@
   </div>
 </footer>
 
-<script src="engine.js?v=14"></script>
-<script src="reader.js?v=14"></script>
-<script src="cards.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="engine.js?v=15"></script>
+<script src="reader.js?v=15"></script>
+<script src="cards.js?v=15"></script>
+<script src="app.js?v=15"></script>
 <script data-goatcounter="https://qiaowu0831.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 </body>
 </html>
