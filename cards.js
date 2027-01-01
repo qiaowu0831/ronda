@@ -3,9 +3,9 @@
  * list in data/covers.json says which issues to ask for (tools/update_covers.py). */
 "use strict";
 const Cards = (() => {
-  /* All addresses worth trying for one journal, newest issue first. */
+  /* All addresses worth trying for one journal, newest issue first. If a cover cannot be loaded, the one before it is shown. */
   function sources(c) {
-    if (c.fixed) return c.fixed.map(url => ({ url, issue: c.issue }));
+    if (c.fixed) return [...c.fixed.map(url => ({ url, issue: c.issue })), ...(c.older || [])];
     return c.issues.flatMap(([v, n]) => {
       const [v0, y0, per] = c.year || [v, 0, 1], fill = a => a.replace("{v}", v).replace("{n}", n).replace("{y}", y0 + Math.floor((v - v0) / per));
       const light = c.light && c.light[`${v}/${n}`];                      // a smaller picture, known for some issues

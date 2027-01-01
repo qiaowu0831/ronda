@@ -123,7 +123,7 @@ GitHub runs all updates by itself and saves the new files. The website then show
 
 The journal table and the list of recent topics are the only parts that use OpenAlex, whose data are free to copy (CC0). They do so in the background. Visitors never contact OpenAlex, so its daily allowance cannot affect them.
 
-- **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. The newest issue of each journal is looked up every week. For *The Lancet* and *Cell*, only a small picture can be found automatically. For a sharper one, open the current issue, copy the address of the cover picture and paste it as the first address under `fixed` in `data/covers.json`. It is replaced with the next issue. This is optional. A journal whose cover cannot be loaded is left out of the gallery.
+- **Journal covers:** this site holds no copies. The covers are shown directly from the publishers' websites. The newest issue of each journal is looked up every week, and the issues of *The BMJ* are calculated from the calendar. A new cover is shown only if it can be loaded. Otherwise the one before it stays. For *The Lancet* and *Cell*, only a small picture can be found automatically. For a sharper one, open the current issue, copy the address of the cover picture and paste it as the first address under `fixed` in `data/covers.json`. It is replaced with the next issue. This is optional. A journal whose cover cannot be loaded is left out of the gallery.
 
 ## Where the open calls come from
 

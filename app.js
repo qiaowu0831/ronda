@@ -62,7 +62,7 @@
     await Promise.allSettled([tableReady, callsReady]);
     const name = card.name || card.label, same = x => Engine.nameKey(x) === Engine.nameKey(name);
     const j = [...Engine.journals.values()].find(x => same(x.name)), calls = callData.calls.filter(c => j ? c.ids.includes(j.id) : c.journals.some(same));
-    const box = $("about-journal"), cover = card.cover && el("div.cover", null, el("img", { referrerpolicy: "no-referrer", src: card.cover, alt: `Cover of ${card.label}, ${card.issue}` }));
+    const box = $("about-journal"), cover = card.cover && el("div.cover", null, el("img", { referrerpolicy: "no-referrer", src: card.cover, alt: `Cover of ${card.label}, ${card.issue}`, onerror: e => e.target.parentNode.remove() }));
     const line = (name, value) => value ? [el("dt", null, name), el("dd", null, value)] : [];
     box.replaceChildren(cover || "", el("div.in", null, el("h2", { id: "dj-name" }, card.label),
       card.name && !same(card.label) ? el("p.hint", null, card.name) : null,
