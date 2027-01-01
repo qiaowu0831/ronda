@@ -25,7 +25,7 @@ const Reader = (() => {
     const v = new DataView(buffer), n = buffer.byteLength;
     let e = n - 22;
     while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw new Error("This does not look like a Word .docx file.");
+    if (e < 0) throw new Error(say("This does not look like a Word .docx file.", "这似乎不是 Word .docx 文件。"));
     let p = v.getUint32(e + 16, true);
     const count = v.getUint16(e + 10, true), dec = new TextDecoder();
     for (let i = 0; i < count; i++) {
@@ -40,7 +40,7 @@ const Reader = (() => {
       }
       p += 46 + a + b + c;
     }
-    throw new Error("No text was found in this Word file.");
+    throw new Error(say("No text was found in this Word file.", "这个 Word 文件中没有找到文字。"));
   }
 
   async function docx(buffer) {
@@ -73,7 +73,7 @@ const Reader = (() => {
       s.integrity = PDFJS_HASH;
       s.crossOrigin = "anonymous";
       s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(); };
-      s.onerror = () => fail(new Error("The PDF reader could not be loaded. Please paste the abstract instead."));
+      s.onerror = () => fail(new Error(say("The PDF reader could not be loaded. Please paste the abstract instead.", "PDF 阅读组件未能加载，请直接粘贴摘要。")));
       document.head.append(s);
     });
   }
@@ -208,7 +208,7 @@ const Reader = (() => {
       const text = await file.text();
       return interpret({ lines: text.split(/\n+/).map(x => ({ text: x.trim() })).filter(x => x.text), dois: cleanDois(text) });
     }
-    throw new Error(ext === "doc" ? "Please save the old .doc file as .docx first." : "Please choose a Word (.docx), PDF or text file.");
+    throw new Error(ext === "doc" ? say("Please save the old .doc file as .docx first.", "请先将旧的 .doc 文件另存为 .docx。") : say("Please choose a Word (.docx), PDF or text file.", "请选择 Word（.docx）、PDF 或文本文件。"));
   }
   return { read, cleanDois, interpret };
 })();

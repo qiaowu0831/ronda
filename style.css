@@ -6,6 +6,8 @@
   --bg:light-dark(#fff,#0f131a);--panel:light-dark(#f4f5f7,#171c25);--card:light-dark(#fff,#202733);--ink:light-dark(#15181e,#eef0f4);--soft:light-dark(#626874,#a4abb9);
   --line:light-dark(#e4e6eb,#303846);--accent:light-dark(#2b4d7d,#84cfd1);--dot:#84cfd1;--alert:light-dark(#c6174d,#d28faf);--shade:light-dark(#15181e12,#0006);
   --font:Aptos,"Aptos Light","Segoe UI","Helvetica Neue",Roboto,system-ui,sans-serif;--gap:32px}
+/* Chinese pages: a light Chinese font next to the same Latin one, no tightened letters, more air between the lines. */
+:root:lang(zh),.lang:lang(zh){--font:Aptos,"Aptos Light","Segoe UI","Helvetica Neue","PingFang SC","Microsoft YaHei",STXihei,"Heiti SC","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html{scroll-behavior:smooth;scroll-padding-top:24px}
@@ -25,6 +27,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:20px;pa
 .logo{display:block;height:34px;width:auto;overflow:visible;color:light-dark(#15181e,#fff)}
 .full{display:block;color:var(--soft);font-size:13px;line-height:1.3;margin-top:7px}.full b{color:var(--ink)}
 nav{display:flex;gap:28px;white-space:nowrap;flex-shrink:0}nav a{color:var(--soft);text-decoration:none}nav a:hover{color:var(--ink)}
+.lang{font-family:var(--font);background:var(--panel);border-radius:20px;padding:1px 14px;font-size:15px;line-height:24px;text-decoration:none;white-space:nowrap;flex-shrink:0}nav{margin-left:auto}
 /* While a search runs, the dot in the logo drives round the ring. */
 .orb{transform-origin:77px 80px}
 .busy .orb{animation:drive 1.8s linear infinite}
@@ -33,6 +36,7 @@ nav{display:flex;gap:28px;white-space:nowrap;flex-shrink:0}nav a{color:var(--sof
 .stage{background:var(--panel);border-radius:32px;margin:0 var(--gap);padding:clamp(36px,7vh,68px) 20px 0;position:relative;overflow:hidden}
 .pitch{text-align:center}
 h1{font-weight:300;font-size:clamp(36px,5vw,60px);line-height:1.1;letter-spacing:-.025em}
+h1:lang(zh){letter-spacing:.02em;line-height:1.28}body:lang(zh){line-height:1.7}body:lang(zh) :is(h2,h3,b,#waitText){letter-spacing:0}:lang(zh) .hint,footer:lang(zh){line-height:1.65}.pitch p:lang(zh){line-height:1.75;word-break:keep-all;overflow-wrap:anywhere}.frac span:lang(zh){text-wrap:balance}p:lang(zh){text-wrap:pretty}
 .pitch p{color:var(--soft);font-size:19px;max-width:660px;margin:16px auto 30px;text-wrap:balance}
 
 form{max-width:720px;margin:0 auto;background:var(--card);border-radius:18px;box-shadow:0 1px 2px var(--shade),0 12px 40px var(--shade);position:relative;z-index:2}
@@ -158,10 +162,10 @@ footer{border-top:1px solid var(--line);padding:36px var(--gap) 44px;font-size:1
 footer p{margin:0 0 12px}
 
 @media(max-width:900px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}footer{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:640px){:root{--gap:16px}body{font-size:16px}.stage{border-radius:24px;padding-left:12px;padding-right:12px}.pitch p{font-size:17px}h1 br{display:none}h1{text-wrap:balance}
+@media(max-width:640px){:root{--gap:16px}body{font-size:16px}.stage{border-radius:24px;padding-left:12px;padding-right:12px}.pitch p{font-size:17px}h1 br{display:none}h1:lang(zh) br{display:inline}h1{text-wrap:balance}
   .fan{--w:156px;--h:206px;--r:1000px;height:226px;margin:20px -12px 0}.fan button span{font-size:16px;padding:12px 14px}
   .full{font-size:12px}nav{font-size:15px}nav a+a{display:none}#go{width:100%;margin:6px 0 0}.bar{padding:8px 10px 10px}
   .four{grid-template-columns:minmax(0,1fr);gap:24px}#how{padding-top:56px;padding-bottom:48px}
-  .head{grid-template-columns:minmax(0,1fr)}.aim{grid-template-columns:auto 1fr auto}article{grid-template-columns:24px minmax(0,1fr) 88px;gap:0 10px}.tools label{margin-left:0}}
+  .head{grid-template-columns:minmax(0,1fr)}.aim{grid-template-columns:auto 1fr auto}article{grid-template-columns:24px minmax(0,1fr) 88px;gap:0 10px}.tools label{margin-left:0}.num small:lang(zh){font-size:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.busy .orb{animation:none}.ring{animation:beat 1.2s ease-in-out infinite alternate}.fan button{transition:none}}
 @media print{.stage,#how,.tools,.aim,.kinds,.tabs,.find,nav{display:none!important}}

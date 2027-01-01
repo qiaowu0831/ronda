@@ -170,4 +170,4 @@ This repository is the complete copy of Ronda. To change something, edit a file 
 
 ## Files
 
-`index.html` and `style.css` are the page, `cards.js` the turning journal covers, `app.js` the behaviour, `engine.js` the matching, `reader.js` reads Word and PDF files and finds the parts of a manuscript, `logo/` holds the logo. Journal covers remain the property of their owners.
+`index.html` and `style.css` are the page, `zh.html` and `impact-zh.html` the Chinese versions of `index.html` and `impact.html`. Change a text in both languages: in the pages side by side, in the scripts inside `say(English, Chinese)`. Names, topics and papers of journals stay in English. Further files: `cards.js` the turning journal covers, `app.js` the behaviour, `engine.js` the matching, `reader.js` reads Word and PDF files and finds the parts of a manuscript, `logo/` holds the logo. Journal covers remain the property of their owners.

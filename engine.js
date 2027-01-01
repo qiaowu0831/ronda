@@ -8,6 +8,10 @@
  */
 "use strict";
 
+/* The pages exist in English and Chinese. Every text in the scripts stands in both: say(English, Chinese). */
+const ZH = document.documentElement.lang.startsWith("zh");
+const say = (en, zh) => ZH ? zh : en;
+
 const Engine = (() => {
   /* Weights were checked on 120 recent papers from 15 fields (see README). Order chosen by
    * Qiao Wu: similar papers and journal content count most, then the coauthors' journals,
@@ -480,13 +484,14 @@ const Engine = (() => {
   async function search(input, { signal, onStep = () => {} } = {}) {
     const own = norm(input.title).slice(0, 70), words = tellingWords(input.title, input.abstract), mine = countWords(input.title, input.abstract);
     const content = contentMatch(input);
-    if (words.length < 3 || !content.size) throw new ApiError("input", "This text is too short for a search. Please add the abstract.");
-    onStep("content", "done", `${journals.size.toLocaleString("en-US")} journals compared ${input.parts ? "with your whole manuscript" : "by what they publish"}`);
+    if (words.length < 3 || !content.size) throw new ApiError("input", say("This text is too short for a search. Please add the abstract.", "可用于检索的英文内容太少，请补充英文摘要。"));
+    onStep("content", "done", say(`${journals.size.toLocaleString("en-US")} journals compared ${input.parts ? "with your whole manuscript" : "by what they publish"}`,
+      `已${input.parts ? "用整篇稿件" : "按发表内容"}比较 ${journals.size.toLocaleString("en-US")} 种期刊`));
 
     /* Every answer moves the counter, so that visitors see that something happens. */
     const questions = YEARS + 1 + wide.length;
     let answers = 0;
-    const count = () => onStep("papers", "active", `Looking for papers like yours, ${answers} of ${questions} searches done`);
+    const count = () => onStep("papers", "active", say(`Looking for papers like yours, ${answers} of ${questions} searches done`, `正在查找相似论文，已完成 ${answers}/${questions} 次检索`));
     const tick = question => question.then(x => { answers++; count(); return x; });
     count();
     const kind = input.kind === "review" ? ' AND PUB_TYPE:"Review"' : "";
@@ -494,8 +499,8 @@ const Engine = (() => {
     others.catch(() => {});   // a stopped search is reported by the first question
     const authors = input.authors.length ? groupPapers(input.authors, words, own, signal) : null;
     const refs = input.dois.length ? citedJournals(input.dois, signal) : null;
-    if (authors) { onStep("authors", "active", "Looking for papers by you and your coauthors"); authors.catch(() => {}); }
-    if (refs) { onStep("cited", "active", "Checking the journals you cite"); refs.catch(() => {}); }
+    if (authors) { onStep("authors", "active", say("Looking for papers by you and your coauthors", "正在查找你和合作者的论文")); authors.catch(() => {}); }
+    if (refs) { onStep("cited", "active", say("Checking the journals you cite", "正在核对你引用的期刊")); refs.catch(() => {}); }
 
     /* The two kinds of journals are kept apart from here on: "papers" are in specialized journals, "inWide" in interdisciplinary ones. */
     const found = ((await main) || []).filter(p => !sameTitle(p.title, own)), papers = found.filter(p => !isWide(p)).slice(0, PAPERS);
@@ -507,11 +512,15 @@ const Engine = (() => {
       add(match, p.journal, p.points);
       push(papersBy, p.journal, p);
     }
-    onStep("papers", "done", answered ? `${papers.length} papers like yours in ${papersBy.size + unlisted.size} specialized journals and ${inWide.length} in ${new Set(inWide.map(p => p.journal)).size} interdisciplinary journals${trust < 0.3 ? ". Those in specialized journals count little here, because PubMed hardly covers your field" : ""}` : "Europe PMC did not answer, so papers like yours are missing");
+    onStep("papers", "done", answered ? say(`${papers.length} papers like yours in ${papersBy.size + unlisted.size} specialized journals and ${inWide.length} in ${new Set(inWide.map(p => p.journal)).size} interdisciplinary journals${trust < 0.3 ? ". Those in specialized journals count little here, because PubMed hardly covers your field" : ""}`,
+      `在 ${papersBy.size + unlisted.size} 种专业期刊中找到 ${papers.length} 篇相似论文，在 ${new Set(inWide.map(p => p.journal)).size} 种综合性期刊中找到 ${inWide.length} 篇${trust < 0.3 ? "。专业期刊中的相似论文在此权重较低，因为 PubMed 很少收录你的领域" : ""}`)
+      : say("Europe PMC did not answer, so papers like yours are missing", "Europe PMC 没有响应，因此缺少相似论文"));
 
     const cited = refs && await refs, group = authors && await authors;
-    if (refs) onStep("cited", "done", cited ? `${[...cited.values()].reduce((a, b) => a + b, 0)} cited papers recognised` : "Crossref did not answer, so cited journals are missing");
-    if (authors) onStep("authors", "done", group ? `Recent papers found for ${group.people.filter(p => p.papers).length} of ${group.people.length} authors` : "Europe PMC did not answer, so papers by your group are missing");
+    if (refs) onStep("cited", "done", cited ? say(`${[...cited.values()].reduce((a, b) => a + b, 0)} cited papers recognised`, `已识别 ${[...cited.values()].reduce((a, b) => a + b, 0)} 篇引用文献`)
+      : say("Crossref did not answer, so cited journals are missing", "Crossref 没有响应，因此缺少你引用的期刊"));
+    if (authors) onStep("authors", "done", group ? say(`Recent papers found for ${group.people.filter(p => p.papers).length} of ${group.people.length} authors`, `${group.people.length} 位作者中有 ${group.people.filter(p => p.papers).length} 位找到了近期论文`)
+      : say("Europe PMC did not answer, so papers by your group are missing", "Europe PMC 没有响应，因此缺少你团队的论文"));
     const state = { words, mine, own, kind, best, bar, near: new Set(), similar: new Map(), input, content, trust, papersBy, nearest: judgeWide(every), inWide: new Set(inWide.map(p => p.journal)), match: scale(match, Math.sqrt), cited: cited || new Map(), count: papers.length,
       people: group ? group.people : [], groupPapers: group ? group.papers : [], missing: !answered || (refs && !cited) || (authors && !group),
       unlisted: [...unlisted].sort((a, b) => b[1] - a[1]).map(x => x[0]) };

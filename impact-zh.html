@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>近期影响力指数 | Ronda</title>
+<meta name="description" content="Ronda 的近期影响力指数如何计算，以及它与期刊影响因子有何不同。">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f131a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="logo/ronda-icon.svg?v=3">
+<link rel="canonical" href="https://qiaowu0831.github.io/ronda/impact-zh.html">
+<link rel="alternate" hreflang="en" href="https://qiaowu0831.github.io/ronda/impact.html">
+<link rel="alternate" hreflang="zh-CN" href="https://qiaowu0831.github.io/ronda/impact-zh.html">
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+<header>
+  <a class="brand" href="zh.html" aria-label="Ronda，首页">
+    <svg class="logo" viewBox="7.7 31 256.6 72" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4.4"><path d="M10 102.1V40H27a15.5 15.5 0 0 1 0 31H10"/><path d="M24.4 71h5.2L46 102.1H40.8Z" fill="currentColor" stroke="none"/><g class="orb"><path d="M83.51 61.09A20 20 0 1 0 95.91 73.49"/><circle cx="91.14" cy="65.86" r="5.5" fill="var(--dot)" stroke="none"/></g><path d="M113 102.1V57.9M113 77a17 17 0 0 1 34 0V102.1"/><circle cx="183" cy="80" r="20"/><path d="M203 32V102.1"/><circle cx="241" cy="80" r="20"/><path d="M261 57.9V102.1"/></g></svg>
+    <span class="full" lang="en"><b>R</b>elevant <b>O</b>utlets from <b>N</b>etworks, <b>D</b>ata and <b>A</b>bstracts</span>
+  </a>
+  <nav><a href="zh.html">查找期刊</a></nav>
+  <a class="lang" href="impact.html" lang="en" hreflang="en">English</a>
+</header>
+
+<main class="page">
+  <h1>近期影响力指数</h1>
+  <p class="lead">估算期刊近期论文被引用的频率。它沿用期刊影响因子的思路，但由 Ronda 根据开放数据计算。它不是期刊影响因子。</p>
+
+  <h2>公式</h2>
+  <div class="formula" role="math" aria-label="近期影响力指数等于 2025 年对 2023 和 2024 年全部发表内容的引用次数，除以 2023 和 2024 年发表的论文和综述数量，乘以领域系数，再乘以一致性校正">
+    <b>近期<br>影响力指数</b><i>=</i>
+    <span class="frac"><span>2025 年对 2023 和 2024 年全部发表内容的引用次数</span><span>2023 和 2024 年发表的论文和综述数量</span></span>
+    <i>&times;</i><span>领域<br>系数</span><i>&times;</i><span>一致性<br>校正</span>
+  </div>
+  <p class="hint">分数部分就是影响因子的公式，后面两项用来弥补数据来源的差异。年份每年六月顺延一年，下一次是 2027 年 6 月。</p>
+
+  <h2>考虑了哪些因素</h2>
+  <h3>引用次数</h3>
+  <p>一年之内对该期刊前两年全部发表内容的引用，也包括对社论和读者来信的引用。影响因子的计算方式相同。</p>
+  <h3>论文和综述</h3>
+  <p>分母只计算这两类文章。Ronda 根据参考文献列表来识别它们：至少有一条参考文献；在生命科学、医学和心理学中则至少十条，因为这些领域常有会议摘要和短篇来信。如果出版社不公开参考文献列表，而该刊没有列表的文章大多被引用过，这些文章也会计入。</p>
+  <h3>领域系数</h3>
+  <p>开放数据收录的引用来源比影响因子多得多，例如学位论文和工作论文，这在社会科学中影响最大。每个领域用一个 0.50 到 0.81 之间的系数来校正。</p>
+  <h3>一致性校正</h3>
+  <p>如果某一组期刊的指数与其公布的影响因子平均相差超过 5%，就对整组进行校正。只有当校正对设定时未使用的期刊同样有效，才会保留。其他期刊的校正值为 1。</p>
+  <ul>
+    <li>高于 8 的数值会上调，最多 25%。</li>
+    <li>IOP Publishing 上调 8%，De Gruyter 下调 13%。</li>
+    <li>MDPI 和 Frontiers 在社会科学和计算机科学领域下调 26%。</li>
+  </ul>
+  <h3>示例：GeroScience</h3>
+  <p>2025 年被引 5,685 次，除以 728 篇论文和综述，再乘以领域系数 0.71，得到 5.6。不需要一致性校正。</p>
+
+  <h2>与影响因子有何不同</h2>
+  <div class="scroll"><table>
+    <thead><tr><td></td><th scope="col">影响因子</th><th scope="col">近期影响力指数</th></tr></thead>
+    <tbody>
+    <tr><th scope="row">制作方</th><td>Clarivate</td><td>Ronda</td></tr>
+    <tr><th scope="row">引用来源</th><td>Web of Science 核心合集，经过筛选的期刊、会议录和图书</td><td>OpenAlex，开放且范围更广</td></tr>
+    <tr><th scope="row">论文和综述</th><td>由 Clarivate 逐刊分类</td><td>根据参考文献自动识别</td></tr>
+    <tr><th scope="row">校正</th><td>无</td><td>领域系数和一致性校正</td></tr>
+    <tr><th scope="row">获取方式</th><td>机构订阅，或用免费账户逐刊查看</td><td>免费，<a href="https://github.com/qiaowu0831/ronda/blob/main/tools/update_journals.py" target="_blank" rel="noopener">代码公开</a></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>两者有多接近</h3>
+  <p>2026 年 12 月 31 日，我们将该指数与 536 种期刊在官网上公布的 2025 年影响因子作了比较。典型差异为 9%。80% 的期刊差异不超过 20%，5% 的期刊偏高或偏低超过 1.5 倍。</p>
+  <div class="scroll"><table class="numbers">
+    <thead><tr><th scope="col">公布的影响因子</th><th scope="col">期刊数</th><th scope="col">典型差异</th><th scope="col">差异在 20% 以内</th></tr></thead>
+    <tbody>
+    <tr><td>低于 2</td><td>88</td><td>15%</td><td>66%</td></tr>
+    <tr><td>2 到 5</td><td>281</td><td>9%</td><td>79%</td></tr>
+    <tr><td>5 到 10</td><td>116</td><td>7%</td><td>88%</td></tr>
+    <tr><td>10 到 20</td><td>17</td><td>11%</td><td>88%</td></tr>
+    <tr><td>20 及以上</td><td>34</td><td>15%</td><td>59%</td></tr>
+    </tbody>
+  </table></div>
+  <p class="hint">20 及以上的数值不太确定，因此 Ronda 只显示“20+”。参与比较的期刊主要来自 Springer Nature、MDPI、Frontiers、Cambridge 和 IOP。Elsevier、Wiley 和 Oxford 的期刊尚未比较。这两个数字都不能说明单篇论文的好坏。</p>
+
+  <h2>Ronda 为什么不显示影响因子</h2>
+  <p>期刊影响因子归 Clarivate 所有，属于其 Journal Citation Reports（JCR），由机构订阅使用。Clarivate 在 <a href="https://clarivate.com/academia-government/blog/the-2018-jcr-is-here/" target="_blank" rel="noopener">2018 年的说明</a>中写明，严禁在订阅机构之外大规模分享 JCR 数据，其他公开使用需要获得许可。一个列出数千种期刊影响因子的免费网站，正属于这种情况。</p>
+  <p>许多期刊会在官网上公布自己的影响因子。Ronda 只用这些公开数值来设定和检验公式，不在这里保存或显示。因此也不会按单个期刊自己的影响因子进行校正，否则结果就只是换了名字的影响因子。</p>
+
+  <h2>在哪里查看影响因子</h2>
+  <p>在 Ronda 的结果中，点击每种期刊旁边的“查看影响因子”，即可在 Clarivate 的 <a href="https://mjl.clarivate.com" target="_blank" rel="noopener">Master Journal List</a> 中打开该期刊。在那里选择 “View profile page”，需要免费注册账户。如果你所在的机构已订阅，也可以使用 <a href="https://jcr.clarivate.com" target="_blank" rel="noopener">Journal Citation Reports</a>。如果列表为空，说明 Clarivate 没有收录该期刊。</p>
+</main>
+
+<footer class="one"><p class="copyright">版权所有 2026，<a href="https://qiaowu0831.github.io/zh.html">吴乔</a>。Ronda 与 Clarivate 没有关联。<a href="zh.html">返回 Ronda</a></p></footer>
+</body>
+</html>
