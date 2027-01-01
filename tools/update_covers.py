@@ -8,7 +8,10 @@ numbers come from Crossref. Three journals need another way:
   number leads to a small picture of the cover at ScienceDirect. A sharper one can be
   put in by hand as the first address under "fixed": open the current issue on the
   journal's website and copy the address of the cover. It stays until the next issue.
-- The BMJ ("count"): Crossref does not know its issues, so the next numbers are tried.
+- The BMJ ("calendar"): no open database knows its issues, so they are calculated.
+
+A new cover never takes the place of the old one before there is a picture. The covers
+before it stay on the list, and the website shows the first one that can be loaded.
 
   python3 tools/update_covers.py
 """
@@ -65,28 +68,33 @@ def from_feed(c):
     number, volume, issue = re.sub(r"\W", "", found[0][1]), found[1][1], found[2][1]
     url = f"https://ars.els-cdn.com/content/image/1-s2.0-{number}-cov200h.gif"
     if number not in c["fixed"][0] and state(url, 1000) == "yes":
+        c["older"] = [{"url": old, "issue": c["issue"]} for old in c["fixed"]]          # shown if the new one cannot be loaded
         c["fixed"], c["issue"] = [url], f"volume {volume}, issue {issue}"
     print(c["label"], c["issue"], flush=True)
 
 
-def by_count(c):
-    """The newest issue among the next ones, in the same volume or the one after it."""
-    volume, issue = c["issues"][0]
-    new, n = [], issue + 1
-    while n <= max([issue, *(i for _, i in new)]) + 3:         # until three numbers in a row have no cover
-        new += [(v, n) for v in (volume, volume + 1) if state(address(c, v, n)[0]) == "yes"]
-        n += 1
-    if new:
-        c["issues"] = [list(max(new))] + c["issues"][:1]
+def by_calendar(c):
+    """The BMJ has appeared every two weeks since January 2025: 25 issues a year from the second Saturday of January on, and a new
+    volume every quarter. Programs may not look at its covers, so the visitor's browser finds out whether the newest one is there."""
+    found, day = [], dt.date(2025, 1, 11)
+    number = 8454
+    while day <= TODAY:
+        found.insert(0, [388 + 4 * (day.year - 2025) + (day.month - 1) // 3, number])
+        number += 1
+        day += dt.timedelta(days=14)
+        if (number - 8454) % 25 == 0:
+            first = dt.date(2025 + (number - 8454) // 25, 1, 1)
+            day = first + dt.timedelta(days=(5 - first.weekday()) % 7 + 7)
+    c["issues"] = found[:3] + [c["calendar"]] * (c["calendar"] not in found[:3])       # the last one is known to exist
     print(c["label"], c["issues"], flush=True)
 
 
 def refresh(c):
-    """Newest issues first. Up to two older ones stay on the list, for days when a publisher's picture server is busy."""
+    """Newest issues first. One or two older ones stay on the list, in case the newest cover cannot be loaded."""
     if "feed" in c:
         return from_feed(c)
-    if "count" in c:
-        return by_count(c)
+    if "calendar" in c:
+        return by_calendar(c)
     with crossref:
         issues = newest(c["issn"])
         time.sleep(1)
@@ -94,7 +102,10 @@ def refresh(c):
     for i in issues[:6]:
         s = state(address(c, *i)[-1])
         if s == "yes":      # newer issues that gave no clear answer are left out: a cover that hangs keeps its card blank
-            found = [list(i)] + [j for j in old if tuple(j) < i][:2]
+            before = [j for j in old if tuple(j) < i][:2]
+            if not before:
+                before = [list(j) for j in issues if j < i and state(address(c, *j)[-1]) == "yes"][:1]
+            found = [list(i)] + before
             break
         if s == "unknown":
             found.append(list(i))
