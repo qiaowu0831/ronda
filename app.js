@@ -36,7 +36,8 @@
   let state = null, run = null, matched = [], everyCall = [], view = "special", wanted = "", limit = 10, aim = 65, minImpact = 0;
   let callData = { calls: [], status: {} };
   const load = f => fetch(f).then(r => r.ok ? r.json() : Promise.reject(r.status));
-  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics)]);
+  const tableReady = Promise.all([load("data/journals.json").then(Engine.setJournals), load("data/words.json").then(Engine.setWords), load("data/topics.json").then(Engine.setTopics),
+    load("data/first.json").then(Engine.setPriority).catch(() => { /* the full handicap is then used */ })]);
   tableReady.catch(() => { /* reported when a search starts */ });
   const callsReady = load("data/calls.json").then(async d => {
     await tableReady.catch(() => {});

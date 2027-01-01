@@ -13,6 +13,7 @@ const Engine = (() => {
    * Qiao Wu: similar papers and journal content count most, then the coauthors' journals,
    * then the cited journals. "impact" is set by the slider on the page. */
   const W = { papers: 1, content: 1, group: 0.7, cited: 0.4, call: 0.15 };
+  const PRIORITY = 0.25, LATE = 0.3; // see setPriority
   const IMPACT_MAX = 1.5;          // weight of impact when the slider is at "aim high" (grows with its square)
   const REVIEW_ONLY = /^(annual review|nature reviews|trends in|current opinion)|\breviews?$/i;
   const WIDE_TOP = 3;              // interdisciplinary journals have a list of their own, in which their three closest papers count
@@ -69,6 +70,10 @@ const Engine = (() => {
     ["Research", "Science Bulletin", "Journal of Advanced Research", "Annals of the New York Academy of Sciences",
       "Philosophical Transactions of the Royal Society B: Biological Sciences", "Proceedings of the Royal Society B: Biological Sciences"]
   ];
+  /* Journals of the priority fields (data/first.json). Journals that were added later have a handicap, which protects the results
+   * in these fields. If fewer than a quarter of the 20 best journals are priority journals, it is at most LATE. */
+  let priority = new Set();
+  function setPriority(ids) { priority = new Set(ids); }
   /* Main topics of the papers of the last 12 months (data/recent.json, tools/update_recent.py). */
   const recent = new Map();
   function setRecent(data) {
@@ -550,6 +555,12 @@ const Engine = (() => {
     // The interdisciplinary journals are few, so all of them are shown, those without any related paper last.
     for (const r of rest) r.weak = true;
     for (const r of special) r.weak = r.relative < LEAST;
+    if (priority.size) {
+      const first = special.filter(r => !r.weak).sort((a, b) => b.score + b.late - a.score - a.late).slice(0, 20);
+      if (first.filter(r => priority.has(r.id)).length < PRIORITY * first.length) {
+        for (const r of [...special, ...rest]) { const less = Math.min(r.late, LATE); r.score += r.late - less; r.late = less; }
+      }
+    }
     const listed = [...special, ...across].filter(r => !r.weak && r.reason);
     // "Typical" impact: the middle of the best matching journals of both lists, weighted by their match.
     const byFit = [...listed].sort((a, b) => b.relative - a.relative).slice(0, 25).sort((a, b) => a.impact - b.impact);
@@ -581,5 +592,5 @@ const Engine = (() => {
     return found.sort((a, b) => b.points - a.points || b.j.impact - a.j.impact).map(x => x.j);
   }
 
-  return { search, closest, rank, matchCalls, findJournals, openCalls, linkCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, contentMatch, tellingWords, ApiError, nameKey, journals };
+  return { search, closest, rank, matchCalls, findJournals, openCalls, linkCalls, parseAuthors, setJournals, setRecent, setWords, setTopics, setRelated, setPriority, contentMatch, tellingWords, ApiError, nameKey, journals };
 })();

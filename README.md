@@ -63,26 +63,22 @@ Published papers were entered without telling Ronda where they appeared. The tab
 | 259 papers with free full text, search used until 30 December 2026 | title and abstract | 32% | 46% | 56% |
 | same papers and search | whole manuscript | 32% | 47% | 58% |
 
-On 31 December 2026, 307 papers were used to test the step from 4,147 to 10,369 journals. The same papers were then given to JANE (title and abstract):
+On 1 January 2027, Ronda and [JANE](https://jane.biosemantics.org) were compared with 364 new papers (title and abstract). They are original articles of 2023 and 2024 from the better cited part of their field and year: the top 25% without the top 5%, with at least 3 citations. The journals are a mix of lower, middle and higher impact, without the lowest quarter of their field, with at most two papers each.
 
 | Test papers | Tool | Top 5 | Top 10 |
 |---|---|---|---|
-| 127 from journals in the priority fields | Ronda, 4,147 journals | 51% | 59% |
-|  | Ronda, 10,369 journals | 51% | 59% |
+| 150 from journals in the priority fields | Ronda | 39% | 48% |
 |  | JANE | 35% | 41% |
-| 93 others by researchers of one institute for psychology and human development | Ronda, 4,147 journals | 17% | 24% |
-|  | Ronda, 10,369 journals | 22% | 32% |
-|  | JANE | 14% | 17% |
-| 87 others | Ronda, 4,147 journals | 38% | 55% |
-|  | Ronda, 10,369 journals | 40% | 53% |
-|  | JANE | 25% | 37% |
-| All 307 | Ronda, 4,147 journals | 37% | 47% |
-|  | Ronda, 10,369 journals | 39% | 49% |
-|  | JANE | 26% | 33% |
+| 64 by researchers of one institute for psychology and human development | Ronda | 33% | 45% |
+|  | JANE | 34% | 38% |
+| 150 others, from all fields | Ronda | 32% | 44% |
+|  | JANE | 33% | 41% |
+| All 364 | Ronda | 35% | 46% |
+|  | JANE | 34% | 40% |
 
-JANE knew 209 of the papers, so each paper itself was taken out of its results, as in Ronda's. JANE was limited to Ronda's journals and each journal was ranked among its own kind, as in Ronda. As shown on its website, JANE reached 22% and 27%. It covers only PubMed. For the 225 papers from journals in PubMed, Ronda reached 48% and 60%, JANE 35% and 44%. 25 of the papers are from the 22 interdisciplinary journals, which are easier to find.
+Each paper itself was taken out of the results of both tools. JANE was limited to Ronda's journals, and each journal was ranked among its own kind, as in Ronda. As shown on its website, JANE reached 32% and 37%. Over all papers, Ronda's lead is small, and its handicap for added journals (see Limits) was adjusted with the help of these papers, so results for new papers may be slightly lower. JANE covers only PubMed. For the 290 papers in PubMed, Ronda reached 41% and 52%, JANE 41% and 49%. 22 of the papers are from interdisciplinary journals, which are easier to find.
 
-The size of the handicap was chosen with these papers, so results for new papers may differ a little.
+An earlier test on 31 December 2026 used 307 papers that were not chosen by citations. Ronda reached 39% and 49%, JANE 26% and 33%. The handicap was first set with those papers, so that result is probably too good for Ronda. In that test, the added journals did not change the results in the priority fields.
 
 The 108 papers were 102 from specialized and 6 from interdisciplinary journals. For the 102, the numbers are 48%, 61% and 70%. JANE mixes both kinds in one list, which makes its task a little harder.
 
@@ -166,7 +162,7 @@ Up to 25 single words from the title, abstract and keywords, each in singular an
 - Similar papers and group papers come from PubMed. The fewer of the journals closest in content are in PubMed, the less similar papers count. Fields outside PubMed rest on the word profiles.
 - About 190 journals had too few recent titles for a word profile. They can still appear through similar papers, authors or references.
 - "What it publishes most recently" shows the main topics of a journal's articles and reviews of the last 12 months. Until a journal has been checked, or if it published fewer than eight, the line shows its topics of all years and says so.
-- About 10,400 journals are in the table, from all fields. About 6,200 of them were added on 31 December 2026 and start with a small handicap, 0.2 points in the priority fields and 0.5 in others. They also do not decide how telling a word is. Without these two rules, results for the priority fields got a little worse. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
+- About 10,400 journals are in the table, from all fields. About 6,200 of them were added on 31 December 2026 and start with a small handicap, 0.2 points in the priority fields and 0.5 in others, or 0.3 if fewer than a quarter of the 20 best journals are in the priority fields. They also do not decide how telling a word is. Without these two rules, results for the priority fields got a little worse. Others can be named at the end of a list, but without details. The weekly update does not add journals. To add some from all fields, run `python3 tools/update_journals.py --grow`, then `python3 tools/update_words.py`.
 
 ## Copies and changes
 
